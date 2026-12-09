@@ -24,6 +24,13 @@
     ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
     : null;
 
+  function getAuthRedirectUrl() {
+    if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
+      return window.location.origin;
+    }
+    return (ENV.SITE_URL || '').trim() || window.location.origin;
+  }
+
   let session = null;
   let demoMode = false;
   let needsProfileName = false;
@@ -862,7 +869,7 @@ ${configNotice}${errBox}${okBox}${formHtml}
             password,
             options: {
               data: { display_name: displayName },
-              emailRedirectTo: window.location.origin,
+              emailRedirectTo: getAuthRedirectUrl(),
             },
           });
           if (error) throw error;
@@ -901,7 +908,7 @@ ${configNotice}${errBox}${okBox}${formHtml}
       authLoading = true;
       renderAuth();
       try {
-        const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin });
+        const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: getAuthRedirectUrl() });
         if (error) throw error;
         authSuccess = 'Password reset email sent. Check your inbox.';
       } catch (err) {
@@ -941,7 +948,11 @@ ${configNotice}${errBox}${okBox}${formHtml}
       authError = '';
       renderAuth();
       try {
-        const { error } = await sb.auth.resend({ type: 'signup', email: pendingVerifyEmail });
+        const { error } = await sb.auth.resend({
+          type: 'signup',
+          email: pendingVerifyEmail,
+          options: { emailRedirectTo: getAuthRedirectUrl() },
+        });
         if (error) throw error;
         authSuccess = 'Verification email resent!';
       } catch (err) {
@@ -1178,11 +1189,36 @@ ${configNotice}${errBox}${okBox}${formHtml}
   }
 
   /* ---------- Bootstrap & Auth Listener ---------- */
+  function readAuthCallbackParams() {
+    const hash = window.location.hash.startsWith('#') ? window.location.hash.slice(1) : window.location.hash;
+    const hashParams = new URLSearchParams(hash);
+    const queryParams = new URLSearchParams(window.location.search);
+    const type = hashParams.get('type') || queryParams.get('type') || '';
+    const code = queryParams.get('code') || '';
+    const errDesc = hashParams.get('error_description') || queryParams.get('error_description') || '';
+    const errCode = hashParams.get('error') || queryParams.get('error') || '';
+    const hasAuthCallback =
+      Boolean(type || code || errDesc || errCode || hashParams.has('access_token') || hashParams.has('refresh_token'));
+    return { type, code, errDesc, errCode, hasAuthCallback };
+  }
+
+  function clearAuthUrlParams() {
+    if (window.history && window.history.replaceState) {
+      window.history.replaceState(null, '', window.location.pathname);
+    }
+  }
+
   async function init() {
     if (!sb) {
       appLoading = false;
       render();
       return;
+    }
+
+    const cb = readAuthCallbackParams();
+    if (cb.errDesc || cb.errCode) {
+      authError = cb.errDesc ? cb.errDesc.replace(/\+/g, ' ') : 'Email verification link is invalid or has expired.';
+      clearAuthUrlParams();
     }
 
     sb.auth.onAuthStateChange(async (event, newSession) => {
@@ -1210,16 +1246,43 @@ ${configNotice}${errBox}${okBox}${formHtml}
     });
 
     try {
-      const { data, error } = await sb.auth.getSession();
+      let { data, error } = await sb.auth.getSession();
       if (error) throw error;
+
+      if (!data.session && cb.code) {
+        const exRes = await sb.auth.exchangeCodeForSession(cb.code);
+        if (exRes.error) throw exRes.error;
+        data = { session: exRes.data.session };
+      }
+
       session = data.session;
+
+      if (cb.hasAuthCallback) {
+        clearAuthUrlParams();
+      }
+
       if (session) {
+        if (cb.type === 'recovery') {
+          authView = 'recovery';
+          appLoading = false;
+          render();
+          return;
+        }
         await loadUserData(session);
+        if (cb.type === 'signup' || cb.type === 'email') {
+          toast('Email verified! Welcome to Student Finance.', 'ok');
+        }
       } else {
+        if ((cb.type === 'signup' || cb.type === 'email') && !authError) {
+          authSuccess = 'Email verified! Please log in to open your dashboard.';
+        }
         appLoading = false;
         render();
       }
     } catch (err) {
+      if (cb.hasAuthCallback) {
+        clearAuthUrlParams();
+      }
       authError = err?.message || 'Could not restore session.';
       appLoading = false;
       render();
