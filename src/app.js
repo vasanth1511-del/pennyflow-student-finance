@@ -34,13 +34,34 @@
   let session = null;
   let demoMode = false;
   let needsProfileName = false;
-  let authView = 'login'; // 'login' | 'signup' | 'forgot' | 'recovery' | 'verify'
-  let pendingVerifyEmail = '';
+  let needsUsername = false;
+  let authView = 'login'; // 'login' | 'signup' | 'forgot' | 'recovery'
+  let forgotStep = 'request'; // 'request' | 'confirm'
+  let resetIdentifier = '';
   let authError = '';
   let authSuccess = '';
   let authLoading = false;
   let appLoading = true;
-  let S = null; // { name, email, cur, budget, txs: [], budgets: {}, goals: [] }
+  let S = null; // { name, username, email, recoveryEmail, recoveryVerified, pendingRecoveryEmail, cur, budget, txs: [], budgets: {}, goals: [] }
+
+  async function callEdgeFunction(fnName, payload, accessToken = null) {
+    if (!isConfigured) throw new Error('Supabase is not configured.');
+    const token = accessToken || SUPABASE_ANON_KEY;
+    const res = await fetch(`${SUPABASE_URL}/functions/v1/${fnName}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: SUPABASE_ANON_KEY,
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || `Request failed (${res.status}).`);
+    }
+    return data;
+  }
   let page = 'Overview';
   let col = false;
   let rng = 'm6';
@@ -167,85 +188,110 @@
   }
 
   /* ---------- Supabase Data Loading ---------- */
+  let loadingUserId = null;
+  let loadUserPromise = null;
+
   async function loadUserData(activeSession) {
     if (!sb || !activeSession?.user?.id) return;
+    if (loadUserPromise && loadingUserId === activeSession.user.id) {
+      return await loadUserPromise;
+    }
+
     const user = activeSession.user;
+    loadingUserId = user.id;
     appLoading = true;
     render();
 
-    try {
-      let { data: profile, error: pErr } = await sb
-        .from('profiles')
-        .select('*')
-        .eq('id', user.id)
-        .maybeSingle();
-
-      if (pErr) throw pErr;
-
-      if (!profile) {
-        const initialName = (user.user_metadata?.display_name || '').trim();
-        const { data: inserted, error: insErr } = await sb
+    loadUserPromise = (async () => {
+      try {
+        let { data: profile, error: pErr } = await sb
           .from('profiles')
-          .upsert(
-            {
-              id: user.id,
-              display_name: initialName,
-              currency: 'INR',
-              monthly_budget: 0,
-            },
-            { onConflict: 'id' }
-          )
-          .select()
-          .single();
-        if (insErr) throw insErr;
-        profile = inserted;
+          .select('*')
+          .eq('id', user.id)
+          .maybeSingle();
+
+        if (pErr) throw pErr;
+
+        if (!profile) {
+          const initialName = (user.user_metadata?.display_name || '').trim();
+          const { data: inserted, error: insErr } = await sb
+            .from('profiles')
+            .upsert(
+              {
+                id: user.id,
+                display_name: initialName,
+                currency: 'INR',
+                monthly_budget: 0,
+              },
+              { onConflict: 'id' }
+            )
+            .select()
+            .single();
+          if (insErr) throw insErr;
+          profile = inserted;
+        }
+
+        const [txRes, budRes, goalRes] = await Promise.all([
+          sb.from('transactions').select('*').eq('user_id', user.id).order('date', { ascending: false }),
+          sb.from('category_budgets').select('*').eq('user_id', user.id),
+          sb.from('savings_goals').select('*').eq('user_id', user.id).order('created_at', { ascending: true }),
+        ]);
+
+        if (txRes.error) throw txRes.error;
+        if (budRes.error) throw budRes.error;
+        if (goalRes.error) throw goalRes.error;
+
+        if (session?.user?.id !== user.id) return;
+
+        const budgetsMap = {};
+        for (const b of budRes.data || []) {
+          budgetsMap[b.category] = Number(b.monthly_limit);
+        }
+
+        const displayEmail =
+          profile.recovery_email ||
+          (user.email && !user.email.endsWith('@users.pennyflow.internal') ? user.email : '');
+
+        needsProfileName = !(profile.display_name || '').trim();
+        needsUsername = !(profile.username || '').trim();
+        S = {
+          name: (profile.display_name || '').trim() || 'Student',
+          username: (profile.username || '').trim(),
+          email: displayEmail,
+          recoveryEmail: profile.recovery_email || '',
+          recoveryVerified: Boolean(profile.recovery_email_verified),
+          pendingRecoveryEmail: profile.pending_recovery_email || '',
+          cur: profile.currency || 'INR',
+          budget: Number(profile.monthly_budget || 0),
+          txs: (txRes.data || []).map((x) => ({
+            id: x.id,
+            name: x.name,
+            amount: Number(x.amount),
+            type: x.type,
+            cat: x.category,
+            date: x.date,
+            desc: x.description || '',
+          })),
+          budgets: budgetsMap,
+          goals: (goalRes.data || []).map((g) => ({
+            id: g.id,
+            name: g.name,
+            target: Number(g.target_amount),
+            saved: Number(g.saved_amount || 0),
+            date: g.target_date || '',
+          })),
+        };
+      } catch (err) {
+        handleSupabaseError(err, 'Failed to load your financial data.');
+      } finally {
+        appLoading = false;
+        loadingUserId = null;
+        loadUserPromise = null;
+        render();
       }
+    })();
 
-      const [txRes, budRes, goalRes] = await Promise.all([
-        sb.from('transactions').select('*').eq('user_id', user.id).order('date', { ascending: false }),
-        sb.from('category_budgets').select('*').eq('user_id', user.id),
-        sb.from('savings_goals').select('*').eq('user_id', user.id).order('created_at', { ascending: true }),
-      ]);
-
-      if (txRes.error) throw txRes.error;
-      if (budRes.error) throw budRes.error;
-      if (goalRes.error) throw goalRes.error;
-
-      const budgetsMap = {};
-      for (const b of budRes.data || []) {
-        budgetsMap[b.category] = Number(b.monthly_limit);
-      }
-
-      needsProfileName = !(profile.display_name || '').trim();
-      S = {
-        name: (profile.display_name || '').trim() || 'Student',
-        email: user.email || '',
-        cur: profile.currency || 'INR',
-        budget: Number(profile.monthly_budget || 0),
-        txs: (txRes.data || []).map((x) => ({
-          id: x.id,
-          name: x.name,
-          amount: Number(x.amount),
-          type: x.type,
-          cat: x.category,
-          date: x.date,
-          desc: x.description || '',
-        })),
-        budgets: budgetsMap,
-        goals: (goalRes.data || []).map((g) => ({
-          id: g.id,
-          name: g.name,
-          target: Number(g.target_amount),
-          saved: Number(g.saved_amount || 0),
-          date: g.target_date || '',
-        })),
-      };
-    } catch (err) {
-      handleSupabaseError(err, 'Failed to load your financial data.');
-    } finally {
-      appLoading = false;
-      render();
-    }
+    return await loadUserPromise;
   }
 
   /* ---------- Modal & UI Helpers ---------- */
@@ -488,16 +534,38 @@
   }
 
   function settings() {
+    const recStatus = S.recoveryEmail
+      ? S.recoveryVerified
+        ? `<span class="inc">Verified: ${esc(S.recoveryEmail)}</span>`
+        : `<span class="mut">Unverified: ${esc(S.recoveryEmail)}</span>`
+      : '<span class="mut">No verified recovery email set</span>';
+    const pendingBox = S.pendingRecoveryEmail
+      ? `<div class="alert info-box" style="margin-top:12px">
+  Pending verification: <b>${esc(S.pendingRecoveryEmail)}</b>${S.recoveryEmail && S.recoveryVerified ? ' (your existing verified email remains active until you verify this one)' : ''}
+  <form id="rec-verify-form" class="row" style="margin-top:10px" novalidate>
+    <input id="rec-otp" type="text" inputmode="numeric" pattern="\\d{6}" maxlength="6" placeholder="6-digit code" style="flex:1" required>
+    <button type="submit" class="btn sm" id="btn-rec-verify">Verify</button>
+  </form>
+</div>`
+      : '';
+
     return `<div class="grid g2"><div class="card"><h2>Profile & Preferences</h2>
 <form id="settings-form" novalidate>
 <label for="s1">Display name</label><input id="s1" value="${esc(S.name)}" autocomplete="name" required>
+<label>Username</label><input value="${S.username ? '@' + esc(S.username) : 'Not set'}" disabled>
 <label for="s2">Currency</label><select id="s2">${[['INR', '₹ Indian Rupee'], ['USD', '$ US Dollar'], ['EUR', '€ Euro']].map((c) => `<option value="${c[0]}" ${S.cur === c[0] ? 'selected' : ''}>${c[1]}</option>`).join('')}</select>
-<label>Account email</label><input value="${esc(S.email)}" disabled>
 <label>Theme</label><input value="Dark" disabled>
 <div class="row" style="margin-top:16px"><button type="submit" class="btn" id="btn-save-settings">Save profile</button></div>
 </form></div>
-<div class="card"><h2>Account & Data</h2><p class="mut">${demoMode ? 'You are currently exploring Demo Mode. Sign in to save data to your personal cloud account.' : 'Your financial data is securely stored in your personal Supabase account.'}</p>
-<div class="row" style="margin-top:16px">
+<div class="card"><h2>Recovery Email (Optional)</h2>
+<p class="mut" style="margin-top:0">Used only if you forget your password. Status: ${recStatus}</p>
+${demoMode ? '<p class="mut">Disabled in Demo Mode.</p>' : `<form id="rec-request-form" novalidate>
+<label for="rec-email">${S.recoveryEmail ? 'Change recovery email' : 'Add recovery email'}</label>
+<input id="rec-email" type="email" autocomplete="email" spellcheck="false" placeholder="student@college.edu" required>
+<div class="row" style="margin-top:12px"><button type="submit" class="btn sm" id="btn-rec-request">Send verification code</button></div>
+</form>${pendingBox}`}
+<h2 style="margin-top:22px">Account & Data</h2><p class="mut">${demoMode ? 'You are currently exploring Demo Mode. Sign in to save data to your personal cloud account.' : 'Your financial data is securely stored in your personal Supabase account.'}</p>
+<div class="row" style="margin-top:12px">
 ${demoMode ? `<button class="btn" id="btn-exit-demo">Sign in / Create Account</button>` : `<button class="btn g" id="btn-logout-settings">Log out</button>`}
 <button class="btn d" id="btn-clear-all">Clear all data</button>
 </div></div></div>`;
@@ -766,33 +834,51 @@ ${demoMode ? `<button class="btn" id="btn-exit-demo">Sign in / Create Account</b
   <button type="button" role="tab" aria-selected="${isSignup}" class="${isSignup ? 'active' : ''}" id="tab-signup">Sign Up</button>
 </div>
 <form id="auth-form" novalidate>
-  ${isSignup ? `<div class="field"><label for="a-name">Full Name</label><input id="a-name" name="name" type="text" autocomplete="name" enterkeyhint="next" required data-error="a-name-err"><div id="a-name-err" class="error-msg">Please enter your name.</div></div>` : ''}
+  ${isSignup ? `<div class="field"><label for="a-name">Full Name</label><input id="a-name" name="name" type="text" autocomplete="name" enterkeyhint="next" required data-error="a-name-err"><div id="a-name-err" class="error-msg">Please enter your full name.</div></div>` : ''}
   <div class="field">
-    <label for="a-email">Email Address</label>
-    <span id="email-hint" class="hint">Format: student@college.edu</span>
-    <input id="a-email" name="email" type="email" autocomplete="username" spellcheck="false" enterkeyhint="next" aria-describedby="email-hint" data-error="a-email-err" required>
-    <div id="a-email-err" class="error-msg">Enter a valid email address.</div>
+    <label for="a-username">${isSignup ? 'Username' : 'Username (or Email)'}</label>
+    <span id="username-hint" class="hint">${isSignup ? '3–24 characters: letters, numbers, or underscores' : 'Enter your PennyFlow username or legacy email'}</span>
+    <input id="a-username" name="username" type="text" autocomplete="username" spellcheck="false" autocapitalize="none" enterkeyhint="next" aria-describedby="username-hint" data-error="a-username-err" ${isSignup ? 'pattern="[a-zA-Z0-9_]{3,24}"' : ''} required>
+    <div id="a-username-err" class="error-msg">${isSignup ? 'Username must be 3–24 letters, numbers, or underscores.' : 'Please enter your username.'}</div>
   </div>
   <div class="field">
     <label for="a-pw">${isSignup ? 'New Password (min 6 characters)' : 'Password'}</label>
     <div class="pw-wrap">
-      <input id="a-pw" name="password" type="password" autocomplete="${isSignup ? 'new-password' : 'current-password'}" minlength="6" enterkeyhint="done" data-error="a-pw-err" required>
+      <input id="a-pw" name="password" type="password" autocomplete="${isSignup ? 'new-password' : 'current-password'}" minlength="6" enterkeyhint="${isSignup ? 'next' : 'done'}" data-error="a-pw-err" required>
       <button type="button" class="pw-toggle" id="pw-toggle" aria-label="Show password">Show</button>
     </div>
     <div id="a-pw-err" class="error-msg">Password must be at least 6 characters.</div>
   </div>
+  ${isSignup ? `<div class="field"><label for="a-email">Recovery Email (Optional)</label><span id="email-hint" class="hint">Optional — used only if you forget your password</span><input id="a-email" name="email" type="email" autocomplete="email" spellcheck="false" enterkeyhint="done" aria-describedby="email-hint" data-error="a-email-err"><div id="a-email-err" class="error-msg">Enter a valid email address.</div></div>` : ''}
   ${!isSignup ? `<div class="row sp" style="margin-top:8px"><span></span><button type="button" class="link-btn" id="btn-forgot">Forgot password?</button></div>` : ''}
   <button type="submit" class="btn full" style="margin-top:16px" id="auth-submit" ${authLoading || !isConfigured ? 'disabled' : ''}>${authLoading ? '<span class="spinner"></span> Please wait…' : isSignup ? 'Create Account' : 'Log In'}</button>
 </form>`;
     } else if (authView === 'forgot') {
-      formHtml = `<h2 style="margin-top:12px">Reset your password</h2>
-<p class="mut">Enter your email and we will send you a password reset link.</p>
+      if (forgotStep === 'request') {
+        formHtml = `<h2 style="margin-top:12px">Reset your password</h2>
+<p class="mut">Enter your username or verified recovery email to receive a 6-digit reset code.</p>
 <form id="forgot-form" novalidate>
-  <label for="f-email">Email Address</label>
-  <input id="f-email" name="email" type="email" autocomplete="username" spellcheck="false" required>
-  <button type="submit" class="btn full" style="margin-top:16px" id="forgot-submit" ${authLoading ? 'disabled' : ''}>${authLoading ? '<span class="spinner"></span> Sending…' : 'Send Reset Link'}</button>
+  <label for="f-ident">Username or Verified Recovery Email</label>
+  <input id="f-ident" name="identifier" type="text" autocomplete="username" spellcheck="false" autocapitalize="none" required>
+  <button type="submit" class="btn full" style="margin-top:16px" id="forgot-submit" ${authLoading ? 'disabled' : ''}>${authLoading ? '<span class="spinner"></span> Sending…' : 'Send Reset Code'}</button>
   <button type="button" class="btn g full" style="margin-top:8px" id="btn-back-login">Back to Log In</button>
 </form>`;
+      } else {
+        formHtml = `<h2 style="margin-top:12px">Enter reset code</h2>
+<p class="mut">Enter the 6-digit code sent to your verified recovery email and choose a new password.</p>
+<form id="forgot-confirm-form" novalidate>
+  <label for="f-otp">6-Digit Reset Code</label>
+  <input id="f-otp" name="otp" type="text" inputmode="numeric" pattern="\\d{6}" maxlength="6" placeholder="123456" required>
+  <label for="f-pw">New Password (min 6 characters)</label>
+  <div class="pw-wrap">
+    <input id="f-pw" name="password" type="password" autocomplete="new-password" minlength="6" required>
+    <button type="button" class="pw-toggle" id="pw-toggle">Show</button>
+  </div>
+  <button type="submit" class="btn full" style="margin-top:16px" id="forgot-confirm-submit" ${authLoading ? 'disabled' : ''}>${authLoading ? '<span class="spinner"></span> Updating…' : 'Update Password'}</button>
+  <button type="button" class="btn g full" style="margin-top:8px" id="btn-forgot-restart">Request a new code</button>
+  <button type="button" class="btn g full" style="margin-top:8px" id="btn-back-login">Back to Log In</button>
+</form>`;
+      }
     } else if (authView === 'recovery') {
       formHtml = `<h2 style="margin-top:12px">Set a new password</h2>
 <p class="mut">Choose a strong new password for your Student Finance account.</p>
@@ -804,13 +890,6 @@ ${demoMode ? `<button class="btn" id="btn-exit-demo">Sign in / Create Account</b
   </div>
   <button type="submit" class="btn full" style="margin-top:16px" id="rec-submit" ${authLoading ? 'disabled' : ''}>${authLoading ? '<span class="spinner"></span> Updating…' : 'Update Password'}</button>
 </form>`;
-    } else if (authView === 'verify') {
-      formHtml = `<h2 style="margin-top:12px">Verify your email</h2>
-<p class="mut">We sent a confirmation link to <b>${esc(pendingVerifyEmail)}</b>. Open the link in your inbox, then come back and log in.</p>
-<div class="row" style="margin-top:14px">
-  <button type="button" class="btn" id="btn-resend" ${authLoading ? 'disabled' : ''}>Resend verification email</button>
-  <button type="button" class="btn g" id="btn-back-login">Back to Log In</button>
-</div>`;
     }
 
     $('app').innerHTML = `<div class="auth-wrap"><div class="card auth-card">
@@ -828,11 +907,12 @@ ${configNotice}${errBox}${okBox}${formHtml}
   function bindAuthEvents() {
     $('tab-login')?.addEventListener('click', () => { authView = 'login'; authError = ''; authSuccess = ''; renderAuth(); });
     $('tab-signup')?.addEventListener('click', () => { authView = 'signup'; authError = ''; authSuccess = ''; renderAuth(); });
-    $('btn-forgot')?.addEventListener('click', () => { authView = 'forgot'; authError = ''; authSuccess = ''; renderAuth(); });
-    $('btn-back-login')?.addEventListener('click', () => { authView = 'login'; authError = ''; authSuccess = ''; renderAuth(); });
+    $('btn-forgot')?.addEventListener('click', () => { authView = 'forgot'; forgotStep = 'request'; authError = ''; authSuccess = ''; renderAuth(); });
+    $('btn-forgot-restart')?.addEventListener('click', () => { forgotStep = 'request'; authError = ''; authSuccess = ''; renderAuth(); });
+    $('btn-back-login')?.addEventListener('click', () => { authView = 'login'; forgotStep = 'request'; authError = ''; authSuccess = ''; renderAuth(); });
 
     $('pw-toggle')?.addEventListener('click', () => {
-      const inp = $('a-pw') || $('r-pw');
+      const inp = $('a-pw') || $('r-pw') || $('f-pw');
       const btn = $('pw-toggle');
       if (!inp) return;
       const show = inp.type === 'password';
@@ -843,6 +923,7 @@ ${configNotice}${errBox}${okBox}${formHtml}
     $('btn-demo')?.addEventListener('click', () => {
       demoMode = true;
       needsProfileName = false;
+      needsUsername = false;
       S = buildDemoState();
       page = 'Overview';
       render();
@@ -853,9 +934,10 @@ ${configNotice}${errBox}${okBox}${formHtml}
       const form = e.currentTarget;
       if (!form.reportValidity()) return;
 
-      const email = $('a-email')?.value.trim() || '';
+      const usernameOrIdent = $('a-username')?.value.trim() || '';
       const password = $('a-pw')?.value || '';
       const displayName = $('a-name')?.value.trim() || '';
+      const email = $('a-email')?.value.trim() || '';
 
       authError = '';
       authSuccess = '';
@@ -864,30 +946,51 @@ ${configNotice}${errBox}${okBox}${formHtml}
 
       try {
         if (authView === 'signup') {
-          const { data, error } = await sb.auth.signUp({
-            email,
+          const data = await callEdgeFunction('auth-signup', {
+            fullName: displayName,
+            username: usernameOrIdent,
             password,
-            options: {
-              data: { display_name: displayName },
-              emailRedirectTo: getAuthRedirectUrl(),
-            },
+            email: email || undefined,
           });
-          if (error) throw error;
-          if (!data.session) {
-            pendingVerifyEmail = email;
-            authView = 'verify';
-            authSuccess = 'Account created! Please check your email to verify your address.';
-          } else {
-            session = data.session;
+          if (data.session) {
             demoMode = false;
+            session = data.session;
+            const { error: setErr } = await sb.auth.setSession({
+              access_token: data.session.access_token,
+              refresh_token: data.session.refresh_token,
+            });
+            if (setErr) {
+              session = null;
+              throw setErr;
+            }
             await loadUserData(session);
+            if (email) {
+              toast(
+                data.verificationSent
+                  ? 'Account created! Check your email for the verification code to verify recovery.'
+                  : 'Account created! You can verify your recovery email in Settings.',
+                'ok'
+              );
+            }
             return;
           }
+          authView = 'login';
+          authSuccess = data.message || 'Account created! Please log in with your username and password.';
         } else {
-          const { data, error } = await sb.auth.signInWithPassword({ email, password });
-          if (error) throw error;
-          session = data.session;
+          const data = await callEdgeFunction('auth-login', {
+            identifier: usernameOrIdent,
+            password,
+          });
           demoMode = false;
+          session = data.session;
+          const { error: setErr } = await sb.auth.setSession({
+            access_token: data.session.access_token,
+            refresh_token: data.session.refresh_token,
+          });
+          if (setErr) {
+            session = null;
+            throw setErr;
+          }
           await loadUserData(session);
           return;
         }
@@ -902,17 +1005,46 @@ ${configNotice}${errBox}${okBox}${formHtml}
     $('forgot-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       if (!e.currentTarget.reportValidity()) return;
-      const email = $('f-email').value.trim();
+      const identifier = $('f-ident').value.trim();
       authError = '';
       authSuccess = '';
       authLoading = true;
       renderAuth();
       try {
-        const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: getAuthRedirectUrl() });
-        if (error) throw error;
-        authSuccess = 'Password reset email sent. Check your inbox.';
+        const data = await callEdgeFunction('password-reset', { action: 'request', identifier });
+        resetIdentifier = identifier;
+        forgotStep = 'confirm';
+        authSuccess = data.message || 'If a verified recovery email is linked to that account, reset instructions have been sent.';
       } catch (err) {
-        authError = err?.message || 'Could not send reset email.';
+        authError = err?.message || 'Could not send reset code.';
+      } finally {
+        authLoading = false;
+        renderAuth();
+      }
+    });
+
+    $('forgot-confirm-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!e.currentTarget.reportValidity()) return;
+      const otp = $('f-otp').value.trim();
+      const newPassword = $('f-pw').value;
+      authError = '';
+      authSuccess = '';
+      authLoading = true;
+      renderAuth();
+      try {
+        const data = await callEdgeFunction('password-reset', {
+          action: 'confirm',
+          identifier: resetIdentifier,
+          otp,
+          newPassword,
+        });
+        authView = 'login';
+        forgotStep = 'request';
+        resetIdentifier = '';
+        authSuccess = data.message || 'Password updated! You can now log in.';
+      } catch (err) {
+        authError = err?.message || 'Could not update password.';
       } finally {
         authLoading = false;
         renderAuth();
@@ -939,27 +1071,6 @@ ${configNotice}${errBox}${okBox}${formHtml}
       } finally {
         authLoading = false;
         if (!session || !S) renderAuth();
-      }
-    });
-
-    $('btn-resend')?.addEventListener('click', async () => {
-      if (!pendingVerifyEmail) return;
-      authLoading = true;
-      authError = '';
-      renderAuth();
-      try {
-        const { error } = await sb.auth.resend({
-          type: 'signup',
-          email: pendingVerifyEmail,
-          options: { emailRedirectTo: getAuthRedirectUrl() },
-        });
-        if (error) throw error;
-        authSuccess = 'Verification email resent!';
-      } catch (err) {
-        authError = err?.message || 'Could not resend verification email.';
-      } finally {
-        authLoading = false;
-        renderAuth();
       }
     });
   }
@@ -1007,6 +1118,42 @@ ${configNotice}${errBox}${okBox}${formHtml}
         handleSupabaseError(err, 'Could not save profile.');
         btn.disabled = false;
         btn.textContent = 'Open My Dashboard';
+      }
+    };
+  }
+
+  function renderUsernameSetup() {
+    $('app').innerHTML = `<div class="auth-wrap"><div class="card auth-card">
+<h2>Choose your PennyFlow username</h2>
+<p class="mut">Your existing account and finance data are safe. Pick a unique username so you can log in with it going forward.</p>
+<form id="username-setup-form" novalidate>
+  <label for="us-name">Username (3–24 letters, numbers, or underscores)</label>
+  <input id="us-name" type="text" pattern="[a-zA-Z0-9_]{3,24}" autocomplete="username" spellcheck="false" autocapitalize="none" required placeholder="e.g. aarav_01">
+  <div class="err" id="us-err"></div>
+  <button type="submit" class="btn full" style="margin-top:14px" id="us-submit">Save Username</button>
+</form></div></div>`;
+
+    $('us-name').focus();
+    $('username-setup-form').onsubmit = async (e) => {
+      e.preventDefault();
+      if (!e.currentTarget.reportValidity()) return;
+      const uidVal = requireUserId();
+      if (!uidVal) return;
+      const username = $('us-name').value.trim().toLowerCase();
+      const btn = $('us-submit');
+      $('us-err').textContent = '';
+      btn.disabled = true;
+      btn.textContent = 'Saving…';
+      try {
+        const data = await callEdgeFunction('set-username', { username }, session.access_token);
+        S.username = data.username;
+        needsUsername = false;
+        toast('Username saved!');
+        render();
+      } catch (err) {
+        $('us-err').textContent = err?.message || 'Could not save username.';
+        btn.disabled = false;
+        btn.textContent = 'Save Username';
       }
     };
   }
@@ -1062,7 +1209,13 @@ ${configNotice}${errBox}${okBox}${formHtml}
       return;
     }
 
+    if (!demoMode && needsUsername) {
+      renderUsernameSetup();
+      return;
+    }
+
     const initials = (S.name || 'S').trim().slice(0, 1).toUpperCase();
+    const subLabel = S.username ? `@${S.username}` : S.email;
     const demoBanner = demoMode
       ? `<div class="demo-banner"><span><strong>Demo Mode:</strong> Sample data only — not saved to any account.</span><button class="btn sm" id="banner-signin">Sign in to save real data</button></div>`
       : '';
@@ -1071,7 +1224,7 @@ ${configNotice}${errBox}${okBox}${formHtml}
   <div class="brand">💸 <span><b>Student</b> Finance</span></div>
   ${PAGES.map((p) => `<button class="${p === page ? 'a' : ''}" data-nav="${p}" ${p === page ? 'aria-current="page"' : ''}><span>${IC[p]}</span><span class="l">${p}</span></button>`).join('')}
   <div class="nav-footer">
-    <div class="user-chip"><div class="avatar">${esc(initials)}</div><div class="user-meta"><div class="uname">${esc(S.name)}</div><div class="uemail">${esc(S.email)}</div></div></div>
+    <div class="user-chip"><div class="avatar">${esc(initials)}</div><div class="user-meta"><div class="uname">${esc(S.name)}</div><div class="uemail">${esc(subLabel)}</div></div></div>
     <button id="nav-logout" aria-label="Log out"><span>↪</span><span class="l">${demoMode ? 'Exit Demo' : 'Log out'}</span></button>
     <button id="tg" aria-label="Collapse sidebar"><span>${col ? '»' : '«'}</span><span class="l">Collapse</span></button>
   </div>
@@ -1153,6 +1306,49 @@ ${configNotice}${errBox}${okBox}${formHtml}
 
     $('btn-logout-settings')?.addEventListener('click', logout);
     $('btn-exit-demo')?.addEventListener('click', logout);
+
+    $('rec-request-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!e.currentTarget.reportValidity()) return;
+      if (!requireUserId() || demoMode) return;
+      const email = $('rec-email').value.trim().toLowerCase();
+      const btn = $('btn-rec-request');
+      btn.disabled = true;
+      btn.textContent = 'Sending…';
+      try {
+        const data = await callEdgeFunction('recovery-email', { action: 'request', email }, session.access_token);
+        S.pendingRecoveryEmail = data.pendingEmail || email;
+        toast(data.message || 'Verification code sent.', 'ok');
+        render();
+      } catch (err) {
+        toast(err?.message || 'Could not send verification code.', 'bad');
+        btn.disabled = false;
+        btn.textContent = 'Send verification code';
+      }
+    });
+
+    $('rec-verify-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!e.currentTarget.reportValidity()) return;
+      if (!requireUserId() || demoMode) return;
+      const otp = $('rec-otp').value.trim();
+      const btn = $('btn-rec-verify');
+      btn.disabled = true;
+      btn.textContent = 'Verifying…';
+      try {
+        const data = await callEdgeFunction('recovery-email', { action: 'verify', otp }, session.access_token);
+        S.recoveryEmail = data.recoveryEmail || S.pendingRecoveryEmail;
+        S.recoveryVerified = true;
+        S.pendingRecoveryEmail = '';
+        S.email = S.recoveryEmail;
+        toast(data.message || 'Recovery email verified!', 'ok');
+        render();
+      } catch (err) {
+        toast(err?.message || 'Verification failed.', 'bad');
+        btn.disabled = false;
+        btn.textContent = 'Verify';
+      }
+    });
     $('btn-clear-all')?.addEventListener('click', () => {
       confirmM('This deletes all your transactions, category budgets, and savings goals.', async () => {
         const uidVal = requireUserId();

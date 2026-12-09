@@ -1,0 +1,14 @@
+[functions.auth-signup]
+verify_jwt = false
+
+[functions.auth-login]
+verify_jwt = false
+
+[functions.password-reset]
+verify_jwt = false
+
+[functions.set-username]
+verify_jwt = false
+
+[functions.recovery-email]
+verify_jwt = false

@@ -1,5 +1,6 @@
 server.js
 backup
+supabase/
 .env
 .env.*
 *.sql
