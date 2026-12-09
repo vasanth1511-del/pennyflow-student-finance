@@ -601,7 +601,7 @@ ${demoMode ? `<button class="btn" id="btn-exit-demo">Sign in / Create Account</b
       btn.textContent = 'Saving…';
       try {
         if (!demoMode) {
-          const { error } = await sb.from('profiles').update({ monthly_budget: v, updated_at: new Date().toISOString() }).eq('id', uidVal);
+          const { error } = await sb.from('profiles').update({ monthly_budget: v }).eq('id', uidVal);
           if (error) throw error;
         }
         S.budget = v;
@@ -984,7 +984,7 @@ ${configNotice}${errBox}${okBox}${formHtml}
       try {
         const { error } = await sb
           .from('profiles')
-          .update({ display_name: name, monthly_budget: budget, updated_at: new Date().toISOString() })
+          .update({ display_name: name, monthly_budget: budget })
           .eq('id', uidVal);
         if (error) throw error;
         S.name = name;
@@ -1125,7 +1125,7 @@ ${configNotice}${errBox}${okBox}${formHtml}
         if (!demoMode) {
           const { error } = await sb
             .from('profiles')
-            .update({ display_name: name, currency: cur, updated_at: new Date().toISOString() })
+            .update({ display_name: name, currency: cur })
             .eq('id', uidVal);
           if (error) throw error;
         }
@@ -1152,7 +1152,7 @@ ${configNotice}${errBox}${okBox}${formHtml}
               sb.from('transactions').delete().eq('user_id', uidVal),
               sb.from('category_budgets').delete().eq('user_id', uidVal),
               sb.from('savings_goals').delete().eq('user_id', uidVal),
-              sb.from('profiles').update({ monthly_budget: 0, updated_at: new Date().toISOString() }).eq('id', uidVal),
+              sb.from('profiles').update({ monthly_budget: 0 }).eq('id', uidVal),
             ]);
             if (r1.error) throw r1.error;
             if (r2.error) throw r2.error;
