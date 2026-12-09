@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 
 const ROOT = __dirname;
+const SRC = path.join(ROOT, 'src');
 const DIST = path.join(ROOT, 'dist');
 const ASSETS = ['index.html', 'styles.css', 'app.js'];
 
@@ -51,9 +52,9 @@ function build() {
   fs.mkdirSync(DIST, { recursive: true });
 
   for (const file of ASSETS) {
-    const src = path.join(ROOT, file);
+    const src = path.join(SRC, file);
     if (!fs.existsSync(src)) {
-      throw new Error(`Missing required asset: ${file}`);
+      throw new Error(`Missing required asset: src/${file}`);
     }
     fs.copyFileSync(src, path.join(DIST, file));
   }

@@ -1,0 +1,6 @@
+server.js
+backup
+.env
+.env.*
+*.sql
+capacitor.config.json

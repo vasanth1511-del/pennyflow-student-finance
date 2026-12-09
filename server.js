@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 
 const ROOT = __dirname;
+const SRC = path.join(ROOT, 'src');
 const PORT = Number(process.env.PORT) || 3000;
 
 const MIME_TYPES = {
@@ -59,9 +60,9 @@ const server = http.createServer((req, res) => {
   }
 
   const safePath = path.normalize(reqPath === '/' ? '/index.html' : reqPath).replace(/^(\.\.[/\\])+/, '');
-  const filePath = path.join(ROOT, safePath);
+  const filePath = path.join(SRC, safePath);
 
-  if (!filePath.startsWith(ROOT) || path.basename(filePath).startsWith('.env') || filePath.endsWith('server.js')) {
+  if (!filePath.startsWith(SRC)) {
     res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('Forbidden');
     return;
