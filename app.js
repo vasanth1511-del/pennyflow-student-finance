@@ -1,0 +1,1230 @@
+(() => {
+  const CATS = ['Food', 'Transport', 'Education', 'Shopping', 'Entertainment', 'Bills', 'Health', 'Other'];
+  const COL = ['#8B5CF6', '#3B82F6', '#22C55E', '#F59E0B', '#EC4899', '#EF4444', '#14B8A6', '#94A3B8'];
+  const IC = { Overview: '◧', Transactions: '⇄', Budgets: '◔', Analytics: '▤', Savings: '✦', Settings: '⚙' };
+  const PAGES = Object.keys(IC);
+  const TIPS = [
+    'Pay yourself first: move savings aside the day money arrives.',
+    'Track every small purchase; chai and snacks add up.',
+    'Cook twice, eat thrice. Meal prep cuts food costs.',
+    'Check student discounts before buying software or travel.',
+    'Review your budget every Sunday for two minutes.',
+  ];
+
+  const ENV = window.__ENV__ || {};
+  const SUPABASE_URL = (ENV.SUPABASE_URL || '').trim();
+  const SUPABASE_ANON_KEY = (ENV.SUPABASE_ANON_KEY || '').trim();
+  const isConfigured =
+    SUPABASE_URL.startsWith('http') &&
+    !SUPABASE_URL.includes('your-project-ref') &&
+    SUPABASE_ANON_KEY.length > 20 &&
+    !SUPABASE_ANON_KEY.includes('your-supabase');
+
+  const sb = isConfigured && window.supabase
+    ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
+    : null;
+
+  let session = null;
+  let demoMode = false;
+  let needsProfileName = false;
+  let authView = 'login'; // 'login' | 'signup' | 'forgot' | 'recovery' | 'verify'
+  let pendingVerifyEmail = '';
+  let authError = '';
+  let authSuccess = '';
+  let authLoading = false;
+  let appLoading = true;
+  let S = null; // { name, email, cur, budget, txs: [], budgets: {}, goals: [] }
+  let page = 'Overview';
+  let col = false;
+  let rng = 'm6';
+  let F = { q: '', c: '', t: '', d: '', o: 'new' };
+
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) =>
+    String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+  const fm = (n) => {
+    const c = (S && S.cur) || 'INR';
+    const v = round2(n || 0);
+    const hasDec = Math.abs(v % 1) > 0.001;
+    const loc = { INR: 'en-IN', USD: 'en-US', EUR: 'de-DE' }[c] || 'en-IN';
+    return new Intl.NumberFormat(loc, {
+      style: 'currency',
+      currency: c,
+      minimumFractionDigits: hasDec ? 2 : 0,
+      maximumFractionDigits: 2,
+    }).format(v);
+  };
+  const ds = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const today = () => ds(new Date());
+  const isValidDate = (s) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(s || ''))) return false;
+    const [y, m, d] = s.split('-').map(Number);
+    const dt = new Date(y, m - 1, d);
+    return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d;
+  };
+  const mk = (i) => {
+    const d = new Date();
+    d.setDate(1);
+    d.setMonth(d.getMonth() - i);
+    return ds(d).slice(0, 7);
+  };
+  const mn = (k) => new Date(`${k}-15T00:00:00`).toLocaleString('en', { month: 'short' });
+  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const sum = (a, t) => round2(a.filter((x) => x.type === t).reduce((s, x) => s + Number(x.amount || 0), 0));
+  const inM = (k) => (S?.txs || []).filter((x) => x.date.startsWith(k));
+
+  let toastTimer;
+  function toast(msg, type = 'ok') {
+    const root = $('toast-root');
+    if (!root) return;
+    root.innerHTML = `<div class="toast ${type}" role="status">${esc(msg)}</div>`;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      root.innerHTML = '';
+    }, 3500);
+  }
+
+  function handleSupabaseError(err, fallbackMsg = 'Something went wrong.') {
+    const msg = err?.message || fallbackMsg;
+    if (/jwt|expired|not authenticated|invalid token|refresh_token/i.test(msg)) {
+      session = null;
+      S = null;
+      authView = 'login';
+      authError = 'Your session expired. Please sign in again.';
+      render();
+      return;
+    }
+    toast(msg, 'bad');
+  }
+
+  function requireUserId() {
+    if (demoMode) return 'demo';
+    if (!sb || !session?.user?.id) {
+      session = null;
+      S = null;
+      authView = 'login';
+      authError = 'Please sign in to continue.';
+      render();
+      return null;
+    }
+    return session.user.id;
+  }
+
+  /* ---------- Demo Data (strictly isolated from real user data) ---------- */
+  function buildDemoState() {
+    const t = [];
+    const ex = [
+      ['Groceries', 'Food', 900],
+      ['Metro pass', 'Transport', 500],
+      ['Textbooks', 'Education', 1800],
+      ['Headphones', 'Shopping', 2200],
+      ['Movie night', 'Entertainment', 600],
+      ['Phone recharge', 'Bills', 399],
+      ['Pharmacy', 'Health', 350],
+      ['Canteen lunch', 'Food', 250],
+      ['Cab ride', 'Transport', 320],
+      ['Online course', 'Education', 1200],
+    ];
+    for (let i = 0; i < 6; i++) {
+      const k = mk(i);
+      t.push({ id: uid(), name: 'Monthly allowance', amount: 15000, type: 'income', cat: 'Other', date: `${k}-02`, desc: '' });
+      if (i % 2 === 0) {
+        t.push({ id: uid(), name: 'Freelance project', amount: 3000 + i * 400, type: 'income', cat: 'Other', date: `${k}-12`, desc: '' });
+      }
+      for (let j = 0; j < 5 + (i % 3); j++) {
+        const e = ex[(i * 3 + j * 2) % ex.length];
+        t.push({
+          id: uid(),
+          name: e[0],
+          amount: e[2] + i * 40,
+          type: 'expense',
+          cat: e[1],
+          date: `${k}-${String(4 + j * 4).padStart(2, '0')}`,
+          desc: '',
+        });
+      }
+    }
+    t.forEach((x) => {
+      if (x.date > today()) x.date = today();
+    });
+    return {
+      name: 'Demo Student',
+      email: 'demo@studentfinance.local',
+      cur: 'INR',
+      budget: 12000,
+      txs: t,
+      budgets: { Food: 3000, Transport: 1200, Education: 2500, Shopping: 2000, Entertainment: 1000 },
+      goals: [{ id: uid(), name: 'New laptop', target: 60000, saved: 15000, date: '2027-06-30' }],
+    };
+  }
+
+  /* ---------- Supabase Data Loading ---------- */
+  async function loadUserData(activeSession) {
+    if (!sb || !activeSession?.user?.id) return;
+    const user = activeSession.user;
+    appLoading = true;
+    render();
+
+    try {
+      let { data: profile, error: pErr } = await sb
+        .from('profiles')
+        .select('*')
+        .eq('id', user.id)
+        .maybeSingle();
+
+      if (pErr) throw pErr;
+
+      if (!profile) {
+        const initialName = (user.user_metadata?.display_name || '').trim();
+        const { data: inserted, error: insErr } = await sb
+          .from('profiles')
+          .upsert(
+            {
+              id: user.id,
+              display_name: initialName,
+              currency: 'INR',
+              monthly_budget: 0,
+            },
+            { onConflict: 'id' }
+          )
+          .select()
+          .single();
+        if (insErr) throw insErr;
+        profile = inserted;
+      }
+
+      const [txRes, budRes, goalRes] = await Promise.all([
+        sb.from('transactions').select('*').eq('user_id', user.id).order('date', { ascending: false }),
+        sb.from('category_budgets').select('*').eq('user_id', user.id),
+        sb.from('savings_goals').select('*').eq('user_id', user.id).order('created_at', { ascending: true }),
+      ]);
+
+      if (txRes.error) throw txRes.error;
+      if (budRes.error) throw budRes.error;
+      if (goalRes.error) throw goalRes.error;
+
+      const budgetsMap = {};
+      for (const b of budRes.data || []) {
+        budgetsMap[b.category] = Number(b.monthly_limit);
+      }
+
+      needsProfileName = !(profile.display_name || '').trim();
+      S = {
+        name: (profile.display_name || '').trim() || 'Student',
+        email: user.email || '',
+        cur: profile.currency || 'INR',
+        budget: Number(profile.monthly_budget || 0),
+        txs: (txRes.data || []).map((x) => ({
+          id: x.id,
+          name: x.name,
+          amount: Number(x.amount),
+          type: x.type,
+          cat: x.category,
+          date: x.date,
+          desc: x.description || '',
+        })),
+        budgets: budgetsMap,
+        goals: (goalRes.data || []).map((g) => ({
+          id: g.id,
+          name: g.name,
+          target: Number(g.target_amount),
+          saved: Number(g.saved_amount || 0),
+          date: g.target_date || '',
+        })),
+      };
+    } catch (err) {
+      handleSupabaseError(err, 'Failed to load your financial data.');
+    } finally {
+      appLoading = false;
+      render();
+    }
+  }
+
+  /* ---------- Modal & UI Helpers ---------- */
+  function openM(h) {
+    $('m').innerHTML = `<div>${h}</div>`;
+    $('m').classList.add('o');
+  }
+  function closeM() {
+    $('m').classList.remove('o');
+  }
+  $('m').onclick = (e) => {
+    if (e.target.id === 'm') closeM();
+  };
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeM();
+  });
+
+  function confirmM(msg, fn) {
+    window._cf = fn;
+    openM(
+      `<h2>Are you sure?</h2><p class="mut">${esc(msg)}</p><div class="row"><button class="btn d" id="cf-btn">Confirm</button><button class="btn g" id="cf-cancel">Cancel</button></div>`
+    );
+    $('cf-cancel').onclick = closeM;
+    $('cf-btn').onclick = async () => {
+      closeM();
+      await window._cf();
+    };
+  }
+
+  const bc = (p) => (p >= 100 ? 'var(--bad)' : p >= 80 ? 'var(--warn)' : 'var(--ok)');
+  const prog = (p, c) =>
+    `<div class="bar"><i data-w="${Math.min(100, Math.max(0, p))}" style="background:${c || 'linear-gradient(90deg,var(--p),var(--s))'}"></i></div>`;
+  const empty = (m) => `<div class="empty"><div class="e">🪙</div><p>${esc(m)}</p></div>`;
+
+  function txRow(x, act) {
+    return `<div class="tx"><div><div class="n">${esc(x.name)}</div><div class="mut"><span class="pill">${esc(x.cat)}</span> ${new Date(`${x.date}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</div></div><div class="row"><b class="${x.type === 'income' ? 'inc' : 'exp'}">${x.type === 'income' ? '+' : '−'}${fm(x.amount)}</b>${act ? `<button class="btn g sm" aria-label="Edit" data-edit-tx="${esc(x.id)}">✎</button><button class="btn g sm" aria-label="Delete" data-del-tx="${esc(x.id)}">🗑</button>` : ''}</div></div>`;
+  }
+
+  /* ---------- Charts ---------- */
+  function bars(keys, series, h = 190) {
+    const w = Math.max(300, keys.length * 60);
+    const mx = Math.max(1, ...series.flat().map(Math.abs));
+    const bw = Math.min(20, w / keys.length / 3);
+    let o = `<svg viewBox="0 0 ${w} ${h}" width="100%" role="img" aria-label="Bar chart">`;
+    keys.forEach((k, i) => {
+      const cx = ((i + 0.5) * w) / keys.length;
+      series.forEach((s, j) => {
+        const v = Math.max(0, s[i]);
+        const bh = (v / mx) * (h - 30);
+        o += `<rect x="${cx + (j ? 2 : -bw - 2)}" y="${h - 20 - bh}" width="${bw}" height="${bh}" rx="4" fill="${j ? '#3B82F6' : '#8B5CF6'}"><title>${fm(v)}</title></rect>`;
+      });
+      o += `<text x="${cx}" y="${h - 4}" text-anchor="middle">${esc(k)}</text>`;
+    });
+    return `${o}</svg>`;
+  }
+
+  function donut(data) {
+    const tot = round2(data.reduce((s, d) => s + d.v, 0));
+    if (!tot) return empty('No expenses in this period.');
+    let a = 0;
+    const r = 52;
+    const c = 2 * Math.PI * r;
+    let o = '<svg viewBox="0 0 140 140" width="160" role="img" aria-label="Expense donut chart"><g transform="rotate(-90 70 70)">';
+    data.forEach((d) => {
+      const l = (d.v / tot) * c;
+      o += `<circle cx="70" cy="70" r="${r}" fill="none" stroke="${d.c}" stroke-width="18" stroke-dasharray="${l} ${c - l}" stroke-dashoffset="${-a}"><title>${esc(d.n)}: ${fm(d.v)}</title></circle>`;
+      a += l;
+    });
+    return `<div class="row" style="justify-content:center">${o}</g><text x="70" y="74" text-anchor="middle" style="fill:#F8FAFC;font-size:12px">${fm(tot)}</text></svg><div class="legend">${data.map((d) => `<div><span><i style="background:${d.c}"></i>${esc(d.n)} · ${fm(d.v)}</span></div>`).join('')}</div></div>`;
+  }
+
+  function line(keys, vals, h = 170) {
+    const w = Math.max(300, keys.length * 60);
+    const mx = Math.max(1, ...vals.map(Math.abs));
+    const pts = vals.map((v, i) => [((i + 0.5) * w) / keys.length, h - 30 - (Math.max(0, v) / mx) * (h - 50)]);
+    return `<svg viewBox="0 0 ${w} ${h}" width="100%" role="img" aria-label="Savings trend"><polyline fill="none" stroke="#22C55E" stroke-width="3" points="${pts.map((p) => p.join(',')).join(' ')}"/>${pts
+      .map((p, i) => `<circle cx="${p[0]}" cy="${p[1]}" r="4" fill="#22C55E"><title>${fm(vals[i])}</title></circle><text x="${p[0]}" y="${h - 6}" text-anchor="middle">${esc(keys[i])}</text>`)
+      .join('')}</svg>`;
+  }
+
+  function catData(txs) {
+    return CATS.map((n, i) => ({
+      n,
+      c: COL[i],
+      v: round2(txs.filter((x) => x.type === 'expense' && x.cat === n).reduce((s, x) => s + Number(x.amount), 0)),
+    })).filter((d) => d.v > 0);
+  }
+
+  /* ---------- Dashboard Views ---------- */
+  function overview() {
+    const k = mk(0);
+    const pk = mk(1);
+    const m = inM(k);
+    const pm = inM(pk);
+    const inc = sum(m, 'income');
+    const ex = sum(m, 'expense');
+    const pi = sum(pm, 'income');
+    const pe = sum(pm, 'expense');
+    const bal = round2(sum(S.txs, 'income') - sum(S.txs, 'expense'));
+    const sav = round2(inc - ex);
+
+    const cmp = (a, b, bad) => {
+      if (!b) return '<span class="mut">no prior data</span>';
+      const p = Math.round(((a - b) / b) * 100);
+      return `<span style="color:${(p > 0) !== !!bad ? 'var(--ok)' : 'var(--bad)'}">${p >= 0 ? '▲' : '▼'} ${Math.abs(p)}% vs last month</span>`;
+    };
+    const card = (l, v, ic, c) =>
+      `<div class="card"><div class="row sp"><span class="mut">${l}</span><span style="font-size:20px">${ic}</span></div><div class="big">${fm(v)}</div><div class="mut">${c}</div></div>`;
+
+    const keys = [5, 4, 3, 2, 1, 0].map(mk);
+    const hl = S.budget ? (ex / S.budget) * 100 : 0;
+    const hs = hl < 70 ? ['Healthy', 'var(--ok)'] : hl < 100 ? ['Watch out', 'var(--warn)'] : ['Overspent', 'var(--bad)'];
+
+    const bl =
+      Object.keys(S.budgets)
+        .map((c) => {
+          const sp = round2(m.filter((x) => x.type === 'expense' && x.cat === c).reduce((s, x) => s + Number(x.amount), 0));
+          const limit = S.budgets[c];
+          const p = (sp / limit) * 100;
+          const rem = round2(limit - sp);
+          return `<div><div class="row sp"><span>${esc(c)}</span><span class="mut">${rem >= 0 ? fm(rem) + ' left' : fm(Math.abs(rem)) + ' over'}</span></div>${prog(p, bc(p))}</div>`;
+        })
+        .join('') || empty('No category budgets yet.');
+
+    const h = new Date().getHours();
+    return `<div class="card" style="margin-bottom:16px"><h2>${h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'}, ${esc(S.name)}! 👋</h2><p class="mut" style="margin:0">${S.txs.length ? 'Small habits compound. Every rupee tracked is a rupee understood.' : 'Your account is ready with ₹0 balance. Add your first income or expense to get started.'}</p></div>
+<div class="grid g4">${card('Total Balance', bal, '💼', 'All time')}${card('Monthly Income', inc, '📥', cmp(inc, pi))}${card('Monthly Expenses', ex, '📤', cmp(ex, pe, 1))}${card('Monthly Savings', sav, '🐷', sav >= 0 ? 'Nice, you saved this month' : 'Spending exceeds income')}</div>
+<div class="grid g2" style="margin-top:16px"><div class="card"><h2>Income vs Expenses</h2><div class="legend"><span><i style="background:#8B5CF6"></i>Income</span><span><i style="background:#3B82F6"></i>Expense</span></div><div class="sw">${bars(keys.map(mn), [keys.map((q) => sum(inM(q), 'income')), keys.map((q) => sum(inM(q), 'expense'))])}</div></div>
+<div class="card"><h2>Expense breakdown</h2>${donut(catData(m))}</div>
+<div class="card"><div class="row sp"><h2>Recent transactions</h2><button class="btn g sm" data-nav="Transactions">View all</button></div>${[...S.txs].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5).map((x) => txRow(x, false)).join('') || empty('No transactions yet.')}</div>
+<div class="card"><h2>Budget overview</h2>${bl}</div>
+<div class="card"><h2>Spending health</h2><div class="big" style="color:${hs[1]}">${hs[0]}</div><div class="mut">${S.budget ? Math.round(hl) + '% of your ' + fm(S.budget) + ' monthly budget used' : 'Set a monthly budget in Budgets'}</div>${prog(hl, hs[1])}</div>
+<div class="card"><h2>💡 Daily tip</h2><p>${TIPS[new Date().getDate() % TIPS.length]}</p><p class="mut">Goal tip: even ${fm(500)} a week becomes ${fm(26000)} in a year.</p></div></div>`;
+  }
+
+  function filteredTxs() {
+    const l = S.txs.filter(
+      (x) =>
+        (!F.q || (x.name + ' ' + x.desc).toLowerCase().includes(F.q.toLowerCase())) &&
+        (!F.c || x.cat === F.c) &&
+        (!F.t || x.type === F.t) &&
+        (!F.d || x.date === F.d)
+    );
+    l.sort((a, b) => (F.o === 'new' ? b.date.localeCompare(a.date) : a.date.localeCompare(b.date)));
+    return l;
+  }
+
+  function tlist(l) {
+    return l.map((x) => txRow(x, true)).join('') || (S.txs.length ? empty('No transactions match your filters.') : empty('No transactions yet. Add your first income or expense!'));
+  }
+
+  function txs() {
+    const l = filteredTxs();
+    const m = inM(mk(0));
+    return `<div class="row sp" style="margin-bottom:14px"><div class="mut">This month: <span class="inc">+${fm(sum(m, 'income'))}</span> · −${fm(sum(m, 'expense'))}</div><div class="fab"><button class="btn" id="btn-add-inc">+ Income</button><button class="btn" id="btn-add-exp">+ Expense</button></div></div>
+<div class="card" style="margin-bottom:14px"><div class="grid g4" style="gap:10px"><input id="fq" placeholder="Search…" value="${esc(F.q)}" aria-label="Search"><select id="fc" aria-label="Category"><option value="">All categories</option>${CATS.map((c) => `<option ${F.c === c ? 'selected' : ''}>${c}</option>`).join('')}</select><select id="ft" aria-label="Type"><option value="">Income & expense</option><option value="income" ${F.t === 'income' ? 'selected' : ''}>Income</option><option value="expense" ${F.t === 'expense' ? 'selected' : ''}>Expense</option></select><input id="fd" type="date" aria-label="Date" value="${esc(F.d)}"><select id="fo" aria-label="Sort"><option value="new" ${F.o === 'new' ? 'selected' : ''}>Newest first</option><option value="old" ${F.o === 'old' ? 'selected' : ''}>Oldest first</option></select></div></div>
+<div class="card" id="tl">${tlist(l)}</div>`;
+  }
+
+  function budgets() {
+    const m = inM(mk(0));
+    const ex = sum(m, 'expense');
+    const p = S.budget ? (ex / S.budget) * 100 : 0;
+    const rows = Object.keys(S.budgets)
+      .map((c) => {
+        const sp = round2(m.filter((x) => x.type === 'expense' && x.cat === c).reduce((s, x) => s + Number(x.amount), 0));
+        const b = S.budgets[c];
+        const q = (sp / b) * 100;
+        const rem = round2(b - sp);
+        return `<div class="card"><div class="row sp"><b>${esc(c)}</b><span><button class="btn g sm" data-edit-b="${esc(c)}">✎</button> <button class="btn g sm" data-del-b="${esc(c)}">🗑</button></span></div>${prog(q, bc(q))}<div class="row sp mut"><span>${fm(sp)} of ${fm(b)}</span><span>${Math.round(q)}%</span></div><div style="font-size:13px;color:${bc(q)}">${q >= 100 ? 'Exceeded by ' + fm(Math.abs(rem)) : q >= 80 ? 'Close to the limit, only ' + fm(rem) + ' left' : fm(rem) + ' remaining, on track'}</div></div>`;
+      })
+      .join('');
+    return `<div class="card" style="margin-bottom:16px"><div class="row sp"><h2>Overall monthly budget</h2><button class="btn sm" id="btn-edit-ob">Edit</button></div><div class="big">${fm(S.budget)}</div>${prog(p, bc(p))}<div class="row sp mut"><span>Spent ${fm(ex)}</span><span>${S.budget ? Math.round(p) + '% used · ' + (S.budget >= ex ? fm(S.budget - ex) + ' left' : fm(ex - S.budget) + ' over') : 'No budget set'}</span></div></div>
+<div class="row sp" style="margin-bottom:12px"><h2 style="margin:0">Category budgets</h2><button class="btn" id="btn-add-b">+ Add budget</button></div><div class="grid g2">${rows || '<div class="card">' + empty('No category budgets. Add one to stay on track.') + '</div>'}</div>`;
+  }
+
+  function range() {
+    const n = new Date();
+    const y = n.getFullYear();
+    let a;
+    let b = today();
+    if (rng === 'm1') a = `${mk(0)}-01`;
+    else if (rng === 'lm') {
+      const lm = mk(1);
+      const [ly, lmon] = lm.split('-').map(Number);
+      const lastDay = new Date(ly, lmon, 0).getDate();
+      a = `${lm}-01`;
+      b = `${lm}-${String(lastDay).padStart(2, '0')}`;
+    } else if (rng === 'm3') a = `${mk(2)}-01`;
+    else if (rng === 'm6') a = `${mk(5)}-01`;
+    else a = `${y}-01-01`;
+    return [a, b];
+  }
+
+  function analytics() {
+    const [a, b] = range();
+    const l = S.txs.filter((x) => x.date >= a && x.date <= b);
+    const ex = l.filter((x) => x.type === 'expense');
+    const days = Math.max(1, Math.round((Math.min(new Date(), new Date(`${b}T00:00:00`)) - new Date(`${a}T00:00:00`)) / 864e5) + 1);
+    const keys = [...new Set(l.map((x) => x.date.slice(0, 7)))].sort();
+    const ek = keys.length ? keys : [mk(0)];
+    const cd = catData(l).sort((p, q) => q.v - p.v);
+    const wk = [3, 2, 1, 0].map((i) => {
+      const e = new Date();
+      e.setDate(e.getDate() - i * 7);
+      const s = new Date(e);
+      s.setDate(s.getDate() - 6);
+      return [ds(s), ds(e)];
+    });
+    const R = [
+      ['m1', 'This month'],
+      ['lm', 'Last month'],
+      ['m3', 'Last 3 months'],
+      ['m6', 'Last 6 months'],
+      ['y', 'This year'],
+    ];
+    const st = (t, v) => `<div class="card"><span class="mut">${t}</span><div class="big" style="font-size:20px">${v}</div></div>`;
+    const totalInc = sum(l, 'income');
+    const totalExp = sum(l, 'expense');
+    const netSav = round2(totalInc - totalExp);
+
+    return `<div class="row" style="margin-bottom:14px">${R.map((r) => `<button class="btn ${rng === r[0] ? '' : 'g'} sm" data-rng="${r[0]}">${r[1]}</button>`).join('')}</div>
+<div class="grid g4">${st('Highest category', cd[0] ? esc(cd[0].n) + ' · ' + fm(cd[0].v) : '—')}${st('Avg daily spending', fm(totalExp / days))}${st('Transactions', l.length)}${st('Net savings', fm(netSav))}</div>
+<div class="grid g2" style="margin-top:16px"><div class="card"><h2>Income vs expense</h2><div class="sw">${bars(ek.map(mn), [ek.map((k) => sum(l.filter((x) => x.date.startsWith(k)), 'income')), ek.map((k) => sum(l.filter((x) => x.date.startsWith(k)), 'expense'))])}</div></div>
+<div class="card"><h2>Category breakdown</h2>${donut(cd)}</div>
+<div class="card"><h2>Weekly spending (last 4 weeks)</h2><div class="sw">${bars(['3w ago', '2w ago', 'Last wk', 'This wk'], [wk.map((w) => round2(S.txs.filter((x) => x.type === 'expense' && x.date >= w[0] && x.date <= w[1]).reduce((s, x) => s + Number(x.amount), 0)))])}</div></div>
+<div class="card"><h2>Monthly savings trend</h2><div class="sw">${line(ek.map(mn), ek.map((k) => { const m = l.filter((x) => x.date.startsWith(k)); return round2(sum(m, 'income') - sum(m, 'expense')); }))}</div></div>
+<div class="card"><h2>Summary</h2><p>Income <b class="inc">${fm(totalInc)}</b><br>Expenses <b>${fm(totalExp)}</b><br>Saved <b>${fm(netSav)}</b></p></div></div>`;
+  }
+
+  function savings() {
+    const g = S.goals
+      .map((x) => {
+        const rawP = x.target > 0 ? (x.saved / x.target) * 100 : 0;
+        const p = Math.min(100, Math.max(0, rawP));
+        return `<div class="card"><div class="row sp"><b>${esc(x.name)}</b><span><button class="btn g sm" data-edit-g="${esc(x.id)}">✎</button> <button class="btn g sm" data-del-g="${esc(x.id)}">🗑</button></span></div><div class="big">${Math.round(rawP)}%</div>${prog(p)}<div class="row sp mut"><span>${fm(x.saved)} of ${fm(x.target)}</span><span>${fm(Math.max(0, round2(x.target - x.saved)))} to go</span></div><div class="mut">Target: ${x.date ? new Date(`${x.date}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : 'no date'}</div><p style="font-size:13px;margin:8px 0 0">${rawP >= 100 ? '🎉 Goal reached!' : rawP >= 50 ? 'Over halfway, keep going!' : 'Every contribution counts.'}</p></div>`;
+      })
+      .join('');
+    return `<div class="row sp" style="margin-bottom:12px"><h2 style="margin:0">Savings goals</h2><button class="btn" id="btn-add-g">+ New goal</button></div><div class="grid g2">${g || '<div class="card">' + empty('No goals yet. Start saving for something you want!') + '</div>'}</div>`;
+  }
+
+  function settings() {
+    return `<div class="grid g2"><div class="card"><h2>Profile & Preferences</h2>
+<form id="settings-form" novalidate>
+<label for="s1">Display name</label><input id="s1" value="${esc(S.name)}" autocomplete="name" required>
+<label for="s2">Currency</label><select id="s2">${[['INR', '₹ Indian Rupee'], ['USD', '$ US Dollar'], ['EUR', '€ Euro']].map((c) => `<option value="${c[0]}" ${S.cur === c[0] ? 'selected' : ''}>${c[1]}</option>`).join('')}</select>
+<label>Account email</label><input value="${esc(S.email)}" disabled>
+<label>Theme</label><input value="Dark" disabled>
+<div class="row" style="margin-top:16px"><button type="submit" class="btn" id="btn-save-settings">Save profile</button></div>
+</form></div>
+<div class="card"><h2>Account & Data</h2><p class="mut">${demoMode ? 'You are currently exploring Demo Mode. Sign in to save data to your personal cloud account.' : 'Your financial data is securely stored in your personal Supabase account.'}</p>
+<div class="row" style="margin-top:16px">
+${demoMode ? `<button class="btn" id="btn-exit-demo">Sign in / Create Account</button>` : `<button class="btn g" id="btn-logout-settings">Log out</button>`}
+<button class="btn d" id="btn-clear-all">Clear all data</button>
+</div></div></div>`;
+  }
+
+  /* ---------- CRUD Modals ---------- */
+  function txForm(id, type) {
+    const x = S.txs.find((t) => t.id === id) || { type: type || 'expense', name: '', amount: '', cat: 'Food', date: today(), desc: '' };
+    openM(`<form id="tx-form" novalidate><h2>${id ? 'Edit' : 'Add'} transaction</h2>
+<label for="f1">Name</label><input id="f1" value="${esc(x.name)}" required><div class="err" id="e1"></div>
+<div class="row"><div style="flex:1"><label for="f2">Amount</label><input id="f2" type="number" min="0.01" step="0.01" value="${x.amount}" required><div class="err" id="e2"></div></div>
+<div style="flex:1"><label for="f3">Type</label><select id="f3"><option value="expense" ${x.type === 'expense' ? 'selected' : ''}>Expense</option><option value="income" ${x.type === 'income' ? 'selected' : ''}>Income</option></select></div></div>
+<div class="row"><div style="flex:1"><label for="f4">Category</label><select id="f4">${CATS.map((c) => `<option ${x.cat === c ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
+<div style="flex:1"><label for="f5">Date</label><input id="f5" type="date" value="${esc(x.date)}" required><div class="err" id="e5"></div></div></div>
+<label for="f6">Description (optional)</label><textarea id="f6" rows="2">${esc(x.desc)}</textarea>
+<div class="row" style="margin-top:14px"><button type="submit" class="btn" id="tx-save-btn">Save</button><button type="button" class="btn g" id="tx-cancel-btn">Cancel</button></div></form>`);
+    $('f1').focus();
+    $('tx-cancel-btn').onclick = closeM;
+    $('tx-form').onsubmit = async (e) => {
+      e.preventDefault();
+      await saveTx(id || '');
+    };
+  }
+
+  async function saveTx(id) {
+    const uidVal = requireUserId();
+    if (!uidVal) return;
+    const n = $('f1').value.trim();
+    const a = round2(parseFloat($('f2').value));
+    const d = $('f5').value;
+    let ok = true;
+    $('e1').textContent = n ? '' : ((ok = false), 'Name is required');
+    $('e2').textContent = Number.isFinite(a) && a > 0 ? '' : ((ok = false), 'Amount must be greater than zero');
+    $('e5').textContent = isValidDate(d) ? '' : ((ok = false), 'Enter a valid date');
+    if (!ok) return;
+
+    const payload = {
+      name: n,
+      amount: a,
+      type: $('f3').value === 'income' ? 'income' : 'expense',
+      category: $('f4').value,
+      date: d,
+      description: $('f6').value.trim(),
+    };
+
+    const btn = $('tx-save-btn');
+    btn.disabled = true;
+    btn.textContent = 'Saving…';
+
+    try {
+      if (demoMode) {
+        const o = { id: id || uid(), name: payload.name, amount: payload.amount, type: payload.type, cat: payload.category, date: payload.date, desc: payload.description };
+        if (id) S.txs = S.txs.map((t) => (t.id === id ? o : t));
+        else S.txs.unshift(o);
+      } else if (id) {
+        const { data, error } = await sb.from('transactions').update(payload).eq('id', id).eq('user_id', uidVal).select().single();
+        if (error) throw error;
+        const updated = { id: data.id, name: data.name, amount: Number(data.amount), type: data.type, cat: data.category, date: data.date, desc: data.description || '' };
+        S.txs = S.txs.map((t) => (t.id === id ? updated : t));
+      } else {
+        const { data, error } = await sb.from('transactions').insert({ ...payload, user_id: uidVal }).select().single();
+        if (error) throw error;
+        S.txs.unshift({ id: data.id, name: data.name, amount: Number(data.amount), type: data.type, cat: data.category, date: data.date, desc: data.description || '' });
+      }
+      closeM();
+      toast(id ? 'Transaction updated.' : 'Transaction added.');
+      render();
+    } catch (err) {
+      handleSupabaseError(err, 'Could not save transaction.');
+      btn.disabled = false;
+      btn.textContent = 'Save';
+    }
+  }
+
+  function delTx(id) {
+    confirmM('This transaction will be permanently deleted.', async () => {
+      const uidVal = requireUserId();
+      if (!uidVal) return;
+      try {
+        if (!demoMode) {
+          const { error } = await sb.from('transactions').delete().eq('id', id).eq('user_id', uidVal);
+          if (error) throw error;
+        }
+        S.txs = S.txs.filter((t) => t.id !== id);
+        toast('Transaction deleted.');
+        render();
+      } catch (err) {
+        handleSupabaseError(err, 'Could not delete transaction.');
+      }
+    });
+  }
+
+  function oForm() {
+    openM(`<form id="ob-form" novalidate><h2>Overall monthly budget</h2><label for="b1">Amount</label><input id="b1" type="number" min="0.01" step="0.01" value="${S.budget || ''}" required><div class="err" id="e1"></div><div class="row" style="margin-top:14px"><button type="submit" class="btn" id="ob-save">Save</button><button type="button" class="btn g" id="ob-cancel">Cancel</button></div></form>`);
+    $('b1').focus();
+    $('ob-cancel').onclick = closeM;
+    $('ob-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const uidVal = requireUserId();
+      if (!uidVal) return;
+      const v = round2(parseFloat($('b1').value));
+      if (!(Number.isFinite(v) && v > 0)) {
+        $('e1').textContent = 'Enter an amount above zero';
+        return;
+      }
+      const btn = $('ob-save');
+      btn.disabled = true;
+      btn.textContent = 'Saving…';
+      try {
+        if (!demoMode) {
+          const { error } = await sb.from('profiles').update({ monthly_budget: v, updated_at: new Date().toISOString() }).eq('id', uidVal);
+          if (error) throw error;
+        }
+        S.budget = v;
+        closeM();
+        toast('Monthly budget updated.');
+        render();
+      } catch (err) {
+        handleSupabaseError(err, 'Could not update monthly budget.');
+        btn.disabled = false;
+        btn.textContent = 'Save';
+      }
+    };
+  }
+
+  function bForm(c) {
+    openM(`<form id="cb-form" novalidate><h2>${c ? 'Edit' : 'Add'} category budget</h2><label for="b2">Category</label><select id="b2" ${c ? 'disabled' : ''}>${CATS.map((x) => `<option ${x === c ? 'selected' : ''}>${x}</option>`).join('')}</select><label for="b3">Monthly limit</label><input id="b3" type="number" min="0.01" step="0.01" value="${c ? S.budgets[c] : ''}" required><div class="err" id="e1"></div><div class="row" style="margin-top:14px"><button type="submit" class="btn" id="cb-save">Save</button><button type="button" class="btn g" id="cb-cancel">Cancel</button></div></form>`);
+    $('b3').focus();
+    $('cb-cancel').onclick = closeM;
+    $('cb-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const uidVal = requireUserId();
+      if (!uidVal) return;
+      const cat = $('b2').value;
+      const v = round2(parseFloat($('b3').value));
+      if (!(Number.isFinite(v) && v > 0)) {
+        $('e1').textContent = 'Enter an amount above zero';
+        return;
+      }
+      const btn = $('cb-save');
+      btn.disabled = true;
+      btn.textContent = 'Saving…';
+      try {
+        if (!demoMode) {
+          const { error } = await sb
+            .from('category_budgets')
+            .upsert({ user_id: uidVal, category: cat, monthly_limit: v }, { onConflict: 'user_id,category' });
+          if (error) throw error;
+        }
+        S.budgets[cat] = v;
+        closeM();
+        toast('Category budget saved.');
+        render();
+      } catch (err) {
+        handleSupabaseError(err, 'Could not save category budget.');
+        btn.disabled = false;
+        btn.textContent = 'Save';
+      }
+    };
+  }
+
+  function delB(c) {
+    confirmM(`Delete the ${c} budget?`, async () => {
+      const uidVal = requireUserId();
+      if (!uidVal) return;
+      try {
+        if (!demoMode) {
+          const { error } = await sb.from('category_budgets').delete().eq('user_id', uidVal).eq('category', c);
+          if (error) throw error;
+        }
+        delete S.budgets[c];
+        toast('Category budget deleted.');
+        render();
+      } catch (err) {
+        handleSupabaseError(err, 'Could not delete category budget.');
+      }
+    });
+  }
+
+  function gForm(id) {
+    const x = S.goals.find((g) => g.id === id) || { name: '', target: '', saved: 0, date: '' };
+    openM(`<form id="g-form" novalidate><h2>${id ? 'Edit' : 'New'} savings goal</h2>
+<label for="g1">Goal name</label><input id="g1" value="${esc(x.name)}" required>
+<label for="g2">Target amount</label><input id="g2" type="number" min="0.01" step="0.01" value="${x.target}" required>
+<label for="g3">Saved so far</label><input id="g3" type="number" min="0" step="0.01" value="${x.saved}">
+<label for="g4">Target date (optional)</label><input id="g4" type="date" value="${esc(x.date)}">
+<div class="err" id="e1"></div><div class="row" style="margin-top:14px"><button type="submit" class="btn" id="g-save">Save</button><button type="button" class="btn g" id="g-cancel">Cancel</button></div></form>`);
+    $('g1').focus();
+    $('g-cancel').onclick = closeM;
+    $('g-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const uidVal = requireUserId();
+      if (!uidVal) return;
+      const n = $('g1').value.trim();
+      const t = round2(parseFloat($('g2').value));
+      const sRaw = $('g3').value.trim();
+      const s = sRaw === '' ? 0 : round2(parseFloat(sRaw));
+      const d = $('g4').value;
+      if (!n) { $('e1').textContent = 'Goal name is required'; return; }
+      if (!(Number.isFinite(t) && t > 0)) { $('e1').textContent = 'Target must be above zero'; return; }
+      if (!Number.isFinite(s) || s < 0) { $('e1').textContent = 'Saved amount cannot be negative'; return; }
+      if (d && !isValidDate(d)) { $('e1').textContent = 'Enter a valid target date'; return; }
+
+      const btn = $('g-save');
+      btn.disabled = true;
+      btn.textContent = 'Saving…';
+      const payload = { name: n, target_amount: t, saved_amount: s, target_date: d || null };
+
+      try {
+        if (demoMode) {
+          const o = { id: id || uid(), name: n, target: t, saved: s, date: d };
+          if (id) S.goals = S.goals.map((g) => (g.id === id ? o : g));
+          else S.goals.push(o);
+        } else if (id) {
+          const { data, error } = await sb.from('savings_goals').update(payload).eq('id', id).eq('user_id', uidVal).select().single();
+          if (error) throw error;
+          const updated = { id: data.id, name: data.name, target: Number(data.target_amount), saved: Number(data.saved_amount || 0), date: data.target_date || '' };
+          S.goals = S.goals.map((g) => (g.id === id ? updated : g));
+        } else {
+          const { data, error } = await sb.from('savings_goals').insert({ ...payload, user_id: uidVal }).select().single();
+          if (error) throw error;
+          S.goals.push({ id: data.id, name: data.name, target: Number(data.target_amount), saved: Number(data.saved_amount || 0), date: data.target_date || '' });
+        }
+        closeM();
+        toast(id ? 'Savings goal updated.' : 'Savings goal created.');
+        render();
+      } catch (err) {
+        handleSupabaseError(err, 'Could not save goal.');
+        btn.disabled = false;
+        btn.textContent = 'Save';
+      }
+    };
+  }
+
+  function delG(id) {
+    confirmM('Delete this savings goal?', async () => {
+      const uidVal = requireUserId();
+      if (!uidVal) return;
+      try {
+        if (!demoMode) {
+          const { error } = await sb.from('savings_goals').delete().eq('id', id).eq('user_id', uidVal);
+          if (error) throw error;
+        }
+        S.goals = S.goals.filter((g) => g.id !== id);
+        toast('Savings goal deleted.');
+        render();
+      } catch (err) {
+        handleSupabaseError(err, 'Could not delete savings goal.');
+      }
+    });
+  }
+
+  /* ---------- Auth Views ---------- */
+  function renderAuth() {
+    const configNotice = !isConfigured
+      ? `<div class="alert err-box">Supabase is not configured yet. Add <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_ANON_KEY</code> to <code>.env</code> and restart the server. You can still explore Demo Mode below.</div>`
+      : '';
+    const errBox = authError ? `<div class="alert err-box" role="alert">${esc(authError)}</div>` : '';
+    const okBox = authSuccess ? `<div class="alert ok-box" role="status">${esc(authSuccess)}</div>` : '';
+
+    let formHtml = '';
+    if (authView === 'login' || authView === 'signup') {
+      const isSignup = authView === 'signup';
+      formHtml = `<div class="tabs" role="tablist">
+  <button type="button" role="tab" aria-selected="${!isSignup}" class="${!isSignup ? 'active' : ''}" id="tab-login">Log In</button>
+  <button type="button" role="tab" aria-selected="${isSignup}" class="${isSignup ? 'active' : ''}" id="tab-signup">Sign Up</button>
+</div>
+<form id="auth-form" novalidate>
+  ${isSignup ? `<div class="field"><label for="a-name">Full Name</label><input id="a-name" name="name" type="text" autocomplete="name" enterkeyhint="next" required data-error="a-name-err"><div id="a-name-err" class="error-msg">Please enter your name.</div></div>` : ''}
+  <div class="field">
+    <label for="a-email">Email Address</label>
+    <span id="email-hint" class="hint">Format: student@college.edu</span>
+    <input id="a-email" name="email" type="email" autocomplete="username" spellcheck="false" enterkeyhint="next" aria-describedby="email-hint" data-error="a-email-err" required>
+    <div id="a-email-err" class="error-msg">Enter a valid email address.</div>
+  </div>
+  <div class="field">
+    <label for="a-pw">${isSignup ? 'New Password (min 6 characters)' : 'Password'}</label>
+    <div class="pw-wrap">
+      <input id="a-pw" name="password" type="password" autocomplete="${isSignup ? 'new-password' : 'current-password'}" minlength="6" enterkeyhint="done" data-error="a-pw-err" required>
+      <button type="button" class="pw-toggle" id="pw-toggle" aria-label="Show password">Show</button>
+    </div>
+    <div id="a-pw-err" class="error-msg">Password must be at least 6 characters.</div>
+  </div>
+  ${!isSignup ? `<div class="row sp" style="margin-top:8px"><span></span><button type="button" class="link-btn" id="btn-forgot">Forgot password?</button></div>` : ''}
+  <button type="submit" class="btn full" style="margin-top:16px" id="auth-submit" ${authLoading || !isConfigured ? 'disabled' : ''}>${authLoading ? '<span class="spinner"></span> Please wait…' : isSignup ? 'Create Account' : 'Log In'}</button>
+</form>`;
+    } else if (authView === 'forgot') {
+      formHtml = `<h2 style="margin-top:12px">Reset your password</h2>
+<p class="mut">Enter your email and we will send you a password reset link.</p>
+<form id="forgot-form" novalidate>
+  <label for="f-email">Email Address</label>
+  <input id="f-email" name="email" type="email" autocomplete="username" spellcheck="false" required>
+  <button type="submit" class="btn full" style="margin-top:16px" id="forgot-submit" ${authLoading ? 'disabled' : ''}>${authLoading ? '<span class="spinner"></span> Sending…' : 'Send Reset Link'}</button>
+  <button type="button" class="btn g full" style="margin-top:8px" id="btn-back-login">Back to Log In</button>
+</form>`;
+    } else if (authView === 'recovery') {
+      formHtml = `<h2 style="margin-top:12px">Set a new password</h2>
+<p class="mut">Choose a strong new password for your Student Finance account.</p>
+<form id="recovery-form" novalidate>
+  <label for="r-pw">New Password (min 6 characters)</label>
+  <div class="pw-wrap">
+    <input id="r-pw" name="password" type="password" autocomplete="new-password" minlength="6" required>
+    <button type="button" class="pw-toggle" id="pw-toggle">Show</button>
+  </div>
+  <button type="submit" class="btn full" style="margin-top:16px" id="rec-submit" ${authLoading ? 'disabled' : ''}>${authLoading ? '<span class="spinner"></span> Updating…' : 'Update Password'}</button>
+</form>`;
+    } else if (authView === 'verify') {
+      formHtml = `<h2 style="margin-top:12px">Verify your email</h2>
+<p class="mut">We sent a confirmation link to <b>${esc(pendingVerifyEmail)}</b>. Open the link in your inbox, then come back and log in.</p>
+<div class="row" style="margin-top:14px">
+  <button type="button" class="btn" id="btn-resend" ${authLoading ? 'disabled' : ''}>Resend verification email</button>
+  <button type="button" class="btn g" id="btn-back-login">Back to Log In</button>
+</div>`;
+    }
+
+    $('app').innerHTML = `<div class="auth-wrap"><div class="card auth-card">
+<h1 style="font-size:26px">💸 <span style="background:linear-gradient(135deg,var(--p),var(--s));-webkit-background-clip:text;background-clip:text;color:transparent">Student Finance</span></h1>
+<p class="mut" style="margin-top:4px">Secure personal finance tracker for college students.</p>
+${configNotice}${errBox}${okBox}${formHtml}
+<div style="margin-top:18px;padding-top:14px;border-top:1px solid var(--bd);text-align:center">
+  <button type="button" class="btn g full" id="btn-demo">Explore with Demo Data (No Account Needed)</button>
+</div>
+</div></div>`;
+
+    bindAuthEvents();
+  }
+
+  function bindAuthEvents() {
+    $('tab-login')?.addEventListener('click', () => { authView = 'login'; authError = ''; authSuccess = ''; renderAuth(); });
+    $('tab-signup')?.addEventListener('click', () => { authView = 'signup'; authError = ''; authSuccess = ''; renderAuth(); });
+    $('btn-forgot')?.addEventListener('click', () => { authView = 'forgot'; authError = ''; authSuccess = ''; renderAuth(); });
+    $('btn-back-login')?.addEventListener('click', () => { authView = 'login'; authError = ''; authSuccess = ''; renderAuth(); });
+
+    $('pw-toggle')?.addEventListener('click', () => {
+      const inp = $('a-pw') || $('r-pw');
+      const btn = $('pw-toggle');
+      if (!inp) return;
+      const show = inp.type === 'password';
+      inp.type = show ? 'text' : 'password';
+      btn.textContent = show ? 'Hide' : 'Show';
+    });
+
+    $('btn-demo')?.addEventListener('click', () => {
+      demoMode = true;
+      needsProfileName = false;
+      S = buildDemoState();
+      page = 'Overview';
+      render();
+    });
+
+    $('auth-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const form = e.currentTarget;
+      if (!form.reportValidity()) return;
+
+      const email = $('a-email')?.value.trim() || '';
+      const password = $('a-pw')?.value || '';
+      const displayName = $('a-name')?.value.trim() || '';
+
+      authError = '';
+      authSuccess = '';
+      authLoading = true;
+      renderAuth();
+
+      try {
+        if (authView === 'signup') {
+          const { data, error } = await sb.auth.signUp({
+            email,
+            password,
+            options: {
+              data: { display_name: displayName },
+              emailRedirectTo: window.location.origin,
+            },
+          });
+          if (error) throw error;
+          if (!data.session) {
+            pendingVerifyEmail = email;
+            authView = 'verify';
+            authSuccess = 'Account created! Please check your email to verify your address.';
+          } else {
+            session = data.session;
+            demoMode = false;
+            await loadUserData(session);
+            return;
+          }
+        } else {
+          const { data, error } = await sb.auth.signInWithPassword({ email, password });
+          if (error) throw error;
+          session = data.session;
+          demoMode = false;
+          await loadUserData(session);
+          return;
+        }
+      } catch (err) {
+        authError = err?.message || 'Authentication failed.';
+      } finally {
+        authLoading = false;
+        if (!session || !S) renderAuth();
+      }
+    });
+
+    $('forgot-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!e.currentTarget.reportValidity()) return;
+      const email = $('f-email').value.trim();
+      authError = '';
+      authSuccess = '';
+      authLoading = true;
+      renderAuth();
+      try {
+        const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin });
+        if (error) throw error;
+        authSuccess = 'Password reset email sent. Check your inbox.';
+      } catch (err) {
+        authError = err?.message || 'Could not send reset email.';
+      } finally {
+        authLoading = false;
+        renderAuth();
+      }
+    });
+
+    $('recovery-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!e.currentTarget.reportValidity()) return;
+      const password = $('r-pw').value;
+      authError = '';
+      authSuccess = '';
+      authLoading = true;
+      renderAuth();
+      try {
+        const { error } = await sb.auth.updateUser({ password });
+        if (error) throw error;
+        authView = 'login';
+        authSuccess = 'Password updated! Opening your dashboard…';
+        await loadUserData(session);
+        return;
+      } catch (err) {
+        authError = err?.message || 'Could not update password.';
+      } finally {
+        authLoading = false;
+        if (!session || !S) renderAuth();
+      }
+    });
+
+    $('btn-resend')?.addEventListener('click', async () => {
+      if (!pendingVerifyEmail) return;
+      authLoading = true;
+      authError = '';
+      renderAuth();
+      try {
+        const { error } = await sb.auth.resend({ type: 'signup', email: pendingVerifyEmail });
+        if (error) throw error;
+        authSuccess = 'Verification email resent!';
+      } catch (err) {
+        authError = err?.message || 'Could not resend verification email.';
+      } finally {
+        authLoading = false;
+        renderAuth();
+      }
+    });
+  }
+
+  /* ---------- Profile Completion (for new users without display_name) ---------- */
+  function renderProfileSetup() {
+    $('app').innerHTML = `<div class="auth-wrap"><div class="card auth-card">
+<h2>Welcome to Student Finance! 👋</h2>
+<p class="mut">Let's set up your personal profile before opening your dashboard.</p>
+<form id="profile-setup-form" novalidate>
+  <label for="ps-name">Your Display Name</label>
+  <input id="ps-name" type="text" autocomplete="name" required placeholder="e.g. Aarav Sharma">
+  <label for="ps-budget">Monthly Spending Budget (INR, optional)</label>
+  <input id="ps-budget" type="number" min="0" step="0.01" placeholder="e.g. 12000">
+  <div class="err" id="ps-err"></div>
+  <button type="submit" class="btn full" style="margin-top:14px" id="ps-submit">Open My Dashboard</button>
+</form></div></div>`;
+
+    $('ps-name').focus();
+    $('profile-setup-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const uidVal = requireUserId();
+      if (!uidVal) return;
+      const name = $('ps-name').value.trim();
+      const budgetRaw = $('ps-budget').value.trim();
+      const budget = budgetRaw === '' ? 0 : round2(parseFloat(budgetRaw));
+      if (!name) { $('ps-err').textContent = 'Please enter your name.'; return; }
+      if (!Number.isFinite(budget) || budget < 0) { $('ps-err').textContent = 'Budget cannot be negative.'; return; }
+
+      const btn = $('ps-submit');
+      btn.disabled = true;
+      btn.textContent = 'Saving…';
+      try {
+        const { error } = await sb
+          .from('profiles')
+          .update({ display_name: name, monthly_budget: budget, updated_at: new Date().toISOString() })
+          .eq('id', uidVal);
+        if (error) throw error;
+        S.name = name;
+        S.budget = budget;
+        needsProfileName = false;
+        toast('Profile saved!');
+        render();
+      } catch (err) {
+        handleSupabaseError(err, 'Could not save profile.');
+        btn.disabled = false;
+        btn.textContent = 'Open My Dashboard';
+      }
+    };
+  }
+
+  /* ---------- Main Shell & Event Wiring ---------- */
+  const VIEWS = { Overview: overview, Transactions: txs, Budgets: budgets, Analytics: analytics, Savings: savings, Settings: settings };
+
+  function go(p) {
+    page = p;
+    render();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  async function logout() {
+    if (demoMode) {
+      demoMode = false;
+      S = null;
+      authView = 'login';
+      authSuccess = 'Exited Demo Mode.';
+      render();
+      return;
+    }
+    if (sb) {
+      await sb.auth.signOut();
+    }
+    session = null;
+    S = null;
+    needsProfileName = false;
+    authView = 'login';
+    authError = '';
+    authSuccess = 'You have been logged out.';
+    render();
+  }
+
+  function render() {
+    if (appLoading) {
+      $('app').innerHTML = `<div class="auth-wrap"><div class="card auth-card" style="text-align:center;padding:32px"><div class="spinner lg"></div><p class="mut" style="margin-top:14px">Loading Student Finance…</p></div></div>`;
+      return;
+    }
+
+    if (authView === 'recovery' && session) {
+      renderAuth();
+      return;
+    }
+
+    if (!demoMode && (!session || !S)) {
+      renderAuth();
+      return;
+    }
+
+    if (!demoMode && needsProfileName) {
+      renderProfileSetup();
+      return;
+    }
+
+    const initials = (S.name || 'S').trim().slice(0, 1).toUpperCase();
+    const demoBanner = demoMode
+      ? `<div class="demo-banner"><span><strong>Demo Mode:</strong> Sample data only — not saved to any account.</span><button class="btn sm" id="banner-signin">Sign in to save real data</button></div>`
+      : '';
+
+    $('app').innerHTML = `<nav class="${col ? 'c' : ''}" aria-label="Main">
+  <div class="brand">💸 <span><b>Student</b> Finance</span></div>
+  ${PAGES.map((p) => `<button class="${p === page ? 'a' : ''}" data-nav="${p}" ${p === page ? 'aria-current="page"' : ''}><span>${IC[p]}</span><span class="l">${p}</span></button>`).join('')}
+  <div class="nav-footer">
+    <div class="user-chip"><div class="avatar">${esc(initials)}</div><div class="user-meta"><div class="uname">${esc(S.name)}</div><div class="uemail">${esc(S.email)}</div></div></div>
+    <button id="nav-logout" aria-label="Log out"><span>↪</span><span class="l">${demoMode ? 'Exit Demo' : 'Log out'}</span></button>
+    <button id="tg" aria-label="Collapse sidebar"><span>${col ? '»' : '«'}</span><span class="l">Collapse</span></button>
+  </div>
+</nav>
+<main>
+  ${demoBanner}
+  <header>
+    <div><h1>${page}</h1><div class="mut">${new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</div></div>
+    <div class="row"><button class="btn" id="hdr-exp">+ Quick expense</button><button class="btn g" id="hdr-inc">+ Quick income</button></div>
+  </header>
+  ${VIEWS[page]()}
+</main>`;
+
+    bindDashboardEvents();
+    requestAnimationFrame(() =>
+      setTimeout(() => document.querySelectorAll('.bar i').forEach((e) => { e.style.width = `${e.dataset.w}%`; }), 30)
+    );
+  }
+
+  function bindDashboardEvents() {
+    document.querySelectorAll('[data-nav]').forEach((btn) => {
+      btn.onclick = () => go(btn.dataset.nav);
+    });
+    $('tg')?.addEventListener('click', () => { col = !col; render(); });
+    $('nav-logout')?.addEventListener('click', logout);
+    $('banner-signin')?.addEventListener('click', logout);
+    $('hdr-exp')?.addEventListener('click', () => txForm(null, 'expense'));
+    $('hdr-inc')?.addEventListener('click', () => txForm(null, 'income'));
+
+    $('btn-add-inc')?.addEventListener('click', () => txForm(null, 'income'));
+    $('btn-add-exp')?.addEventListener('click', () => txForm(null, 'expense'));
+
+    $('fq')?.addEventListener('input', (e) => { F.q = e.target.value; $('tl').innerHTML = tlist(filteredTxs()); bindTxRowEvents(); });
+    $('fc')?.addEventListener('change', (e) => { F.c = e.target.value; $('tl').innerHTML = tlist(filteredTxs()); bindTxRowEvents(); });
+    $('ft')?.addEventListener('change', (e) => { F.t = e.target.value; $('tl').innerHTML = tlist(filteredTxs()); bindTxRowEvents(); });
+    $('fd')?.addEventListener('change', (e) => { F.d = e.target.value; $('tl').innerHTML = tlist(filteredTxs()); bindTxRowEvents(); });
+    $('fo')?.addEventListener('change', (e) => { F.o = e.target.value; $('tl').innerHTML = tlist(filteredTxs()); bindTxRowEvents(); });
+
+    bindTxRowEvents();
+
+    $('btn-edit-ob')?.addEventListener('click', oForm);
+    $('btn-add-b')?.addEventListener('click', () => bForm());
+    document.querySelectorAll('[data-edit-b]').forEach((b) => { b.onclick = () => bForm(b.dataset.editB); });
+    document.querySelectorAll('[data-del-b]').forEach((b) => { b.onclick = () => delB(b.dataset.delB); });
+
+    document.querySelectorAll('[data-rng]').forEach((b) => { b.onclick = () => { rng = b.dataset.rng; render(); }; });
+
+    $('btn-add-g')?.addEventListener('click', () => gForm());
+    document.querySelectorAll('[data-edit-g]').forEach((b) => { b.onclick = () => gForm(b.dataset.editG); });
+    document.querySelectorAll('[data-del-g]').forEach((b) => { b.onclick = () => delG(b.dataset.delG); });
+
+    $('settings-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const uidVal = requireUserId();
+      if (!uidVal) return;
+      const name = $('s1').value.trim() || 'Student';
+      const cur = $('s2').value;
+      const btn = $('btn-save-settings');
+      btn.disabled = true;
+      btn.textContent = 'Saving…';
+      try {
+        if (!demoMode) {
+          const { error } = await sb
+            .from('profiles')
+            .update({ display_name: name, currency: cur, updated_at: new Date().toISOString() })
+            .eq('id', uidVal);
+          if (error) throw error;
+        }
+        S.name = name;
+        S.cur = cur;
+        toast('Settings saved.');
+        render();
+      } catch (err) {
+        handleSupabaseError(err, 'Could not save settings.');
+        btn.disabled = false;
+        btn.textContent = 'Save profile';
+      }
+    });
+
+    $('btn-logout-settings')?.addEventListener('click', logout);
+    $('btn-exit-demo')?.addEventListener('click', logout);
+    $('btn-clear-all')?.addEventListener('click', () => {
+      confirmM('This deletes all your transactions, category budgets, and savings goals.', async () => {
+        const uidVal = requireUserId();
+        if (!uidVal) return;
+        try {
+          if (!demoMode) {
+            const [r1, r2, r3, r4] = await Promise.all([
+              sb.from('transactions').delete().eq('user_id', uidVal),
+              sb.from('category_budgets').delete().eq('user_id', uidVal),
+              sb.from('savings_goals').delete().eq('user_id', uidVal),
+              sb.from('profiles').update({ monthly_budget: 0, updated_at: new Date().toISOString() }).eq('id', uidVal),
+            ]);
+            if (r1.error) throw r1.error;
+            if (r2.error) throw r2.error;
+            if (r3.error) throw r3.error;
+            if (r4.error) throw r4.error;
+          }
+          S.txs = [];
+          S.budgets = {};
+          S.goals = [];
+          S.budget = 0;
+          toast('All data cleared.');
+          render();
+        } catch (err) {
+          handleSupabaseError(err, 'Could not clear data.');
+        }
+      });
+    });
+  }
+
+  function bindTxRowEvents() {
+    document.querySelectorAll('[data-edit-tx]').forEach((b) => { b.onclick = () => txForm(b.dataset.editTx); });
+    document.querySelectorAll('[data-del-tx]').forEach((b) => { b.onclick = () => delTx(b.dataset.delTx); });
+  }
+
+  /* ---------- Bootstrap & Auth Listener ---------- */
+  async function init() {
+    if (!sb) {
+      appLoading = false;
+      render();
+      return;
+    }
+
+    sb.auth.onAuthStateChange(async (event, newSession) => {
+      if (event === 'PASSWORD_RECOVERY') {
+        session = newSession;
+        authView = 'recovery';
+        appLoading = false;
+        render();
+        return;
+      }
+      if (event === 'SIGNED_OUT') {
+        session = null;
+        if (!demoMode) S = null;
+        appLoading = false;
+        render();
+        return;
+      }
+      if ((event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') && newSession) {
+        const prevUid = session?.user?.id;
+        session = newSession;
+        if (!demoMode && (!S || prevUid !== newSession.user.id)) {
+          await loadUserData(newSession);
+        }
+      }
+    });
+
+    try {
+      const { data, error } = await sb.auth.getSession();
+      if (error) throw error;
+      session = data.session;
+      if (session) {
+        await loadUserData(session);
+      } else {
+        appLoading = false;
+        render();
+      }
+    } catch (err) {
+      authError = err?.message || 'Could not restore session.';
+      appLoading = false;
+      render();
+    }
+  }
+
+  init();
+})();

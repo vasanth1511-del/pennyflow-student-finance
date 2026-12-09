@@ -1,0 +1,11 @@
+{
+  "name": "student-finance",
+  "version": "2.0.0",
+  "description": "Multi-user personal finance tracker for college students powered by Supabase",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js",
+    "build": "node build.js"
+  }
+}
