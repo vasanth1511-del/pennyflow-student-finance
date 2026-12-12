@@ -789,3 +789,717 @@ input:user-valid{border-color:rgba(34,197,94,.55)}
   80%{opacity:1}
   100%{opacity:0;transform:translate(var(--tx,0px),var(--ty,-60px)) scale(1) rotate(var(--rot,160deg))}
 }
+
+
+/* ==========================================================================
+   PENNYFLOW DASHBOARD REDESIGN (Warm Ivory, Muted Burgundy & Champagne Gold)
+   Scoped to body.pf-dash-mode so login/lamp & OTP screens remain untouched.
+   ========================================================================== */
+body.pf-dash-mode{
+  --bg:#FBF8F3;
+  --bg2:#F4EDE2;
+  --card:#FFFFFF;
+  --p:#7A2338;
+  --s:#C89B3C;
+  --ok:#2D7A56;
+  --warn:#B87B28;
+  --bad:#C85A53;
+  --t:#221B1D;
+  --t2:#6E6266;
+  --bd:rgba(34,27,29,.09);
+  --dash-shadow:0 4px 20px rgba(34,27,29,.05),0 1px 3px rgba(34,27,29,.04);
+  --dash-shadow-hover:0 12px 28px rgba(122,35,56,.10),0 2px 6px rgba(34,27,29,.05);
+  background:var(--bg);
+  color:var(--t);
+}
+body.pf-dash-mode::before{display:none}
+
+/* Desktop Sidebar */
+body.pf-dash-mode nav.pf-sidebar{
+  width:236px;
+  background:#F6F0E6;
+  border-right:1px solid var(--bd);
+  padding:20px 14px;
+  position:sticky;
+  top:0;
+  height:100vh;
+  transition:width .24s cubic-bezier(.22,1,.36,1);
+  flex-shrink:0;
+  display:flex;
+  flex-direction:column;
+  gap:5px;
+  z-index:20;
+}
+body.pf-dash-mode nav.pf-sidebar.c{width:76px;padding:20px 10px}
+body.pf-dash-mode nav.pf-sidebar.c .l,
+body.pf-dash-mode nav.pf-sidebar.c .brand span,
+body.pf-dash-mode nav.pf-sidebar.c .user-meta{display:none}
+body.pf-dash-mode nav.pf-sidebar .brand{
+  display:flex;
+  align-items:center;
+  gap:10px;
+  padding:4px 10px 16px;
+  font-size:17px;
+  font-weight:700;
+  color:var(--t);
+  letter-spacing:-.02em;
+}
+body.pf-dash-mode nav.pf-sidebar .brand b{
+  background:linear-gradient(135deg,#7A2338,#A84458);
+  -webkit-background-clip:text;
+  background-clip:text;
+  color:transparent;
+}
+body.pf-dash-mode nav.pf-sidebar .pf-brand-orb{
+  width:20px;
+  height:20px;
+  box-shadow:0 0 10px rgba(200,155,60,.45);
+}
+body.pf-dash-mode nav.pf-sidebar button{
+  all:unset;
+  box-sizing:border-box;
+  cursor:pointer;
+  display:flex;
+  align-items:center;
+  gap:12px;
+  padding:10px 12px;
+  border-radius:12px;
+  color:var(--t2);
+  font-size:14px;
+  font-weight:500;
+  position:relative;
+  transition:background .18s ease,color .18s ease,transform .15s ease;
+}
+body.pf-dash-mode nav.pf-sidebar button:hover{
+  background:rgba(122,35,56,.07);
+  color:var(--t);
+}
+body.pf-dash-mode nav.pf-sidebar button.a{
+  background:linear-gradient(135deg,#7A2338,#641B2D);
+  color:#FFFDF9;
+  font-weight:600;
+  box-shadow:0 6px 16px rgba(122,35,56,.22);
+}
+body.pf-dash-mode nav.pf-sidebar button.a::before{display:none}
+body.pf-dash-mode nav.pf-sidebar .pf-nav-ic{
+  width:19px;
+  height:19px;
+  display:grid;
+  place-items:center;
+  flex-shrink:0;
+}
+body.pf-dash-mode nav.pf-sidebar .pf-nav-ic svg{width:18px;height:18px}
+body.pf-dash-mode .nav-footer{
+  margin-top:auto;
+  padding-top:12px;
+  border-top:1px solid var(--bd);
+  display:flex;
+  flex-direction:column;
+  gap:5px;
+}
+body.pf-dash-mode .user-chip{
+  background:rgba(255,255,255,.72);
+  border:1px solid var(--bd);
+  border-radius:12px;
+  padding:8px 10px;
+}
+body.pf-dash-mode .avatar{
+  background:linear-gradient(135deg,#7A2338,#C89B3C);
+  color:#FFFDF9;
+}
+body.pf-dash-mode .user-meta .uname{color:var(--t)}
+body.pf-dash-mode .user-meta .uemail{color:var(--t2)}
+
+/* Mobile Pogo Bottom Navigation (hidden on desktop) */
+.pf-mobile-nav{display:none}
+
+/* Dashboard Main & Header */
+body.pf-dash-mode main{
+  flex:1;
+  min-width:0;
+  max-width:1320px;
+  margin:0 auto;
+  padding:24px 28px 48px;
+}
+body.pf-dash-mode header{
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  gap:14px;
+  margin-bottom:22px;
+  flex-wrap:wrap;
+}
+body.pf-dash-mode header h1{
+  font-size:26px;
+  font-weight:700;
+  letter-spacing:-.025em;
+  color:var(--t);
+}
+body.pf-dash-mode h2{
+  font-size:16px;
+  font-weight:700;
+  letter-spacing:-.01em;
+  color:var(--t);
+}
+body.pf-dash-mode .pf-hdr-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+body.pf-dash-mode .pf-mob-logout{display:none}
+
+/* Cards, Buttons, Pills & Inputs */
+body.pf-dash-mode .card{
+  background:var(--card);
+  border:1px solid var(--bd);
+  border-radius:18px;
+  padding:20px;
+  box-shadow:var(--dash-shadow);
+  transition:transform .2s ease,box-shadow .2s ease,border-color .2s ease;
+  animation:pfDashCardIn .34s cubic-bezier(.22,1,.36,1) both;
+}
+body.pf-dash-mode .card:hover{
+  transform:translateY(-2px);
+  box-shadow:var(--dash-shadow-hover);
+  border-color:rgba(122,35,56,.18);
+}
+@keyframes pfDashCardIn{
+  from{opacity:0;transform:translateY(10px)}
+  to{opacity:1;transform:translateY(0)}
+}
+
+/* Editorial Hero Feature Card */
+.pf-hero-card{
+  background:linear-gradient(135deg,#5C192A 0%,#7A2338 56%,#451420 100%);
+  color:#FFFDF9;
+  border-radius:20px;
+  padding:22px 24px;
+  margin-bottom:18px;
+  box-shadow:0 14px 34px rgba(122,35,56,.22),0 2px 8px rgba(34,27,29,.08);
+  border:1px solid rgba(200,155,60,.32);
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  gap:18px;
+  flex-wrap:wrap;
+  position:relative;
+  overflow:hidden;
+  animation:pfDashCardIn .3s cubic-bezier(.22,1,.36,1) both;
+}
+.pf-hero-card::after{
+  content:"";
+  position:absolute;
+  right:-40px;
+  top:-50px;
+  width:210px;
+  height:210px;
+  border-radius:50%;
+  background:radial-gradient(circle,rgba(200,155,60,.28),transparent 70%);
+  pointer-events:none;
+}
+body.pf-dash-mode .pf-hero-card h2{color:#FFFDF9;font-size:20px;margin:0 0 6px}
+.pf-hero-sub{color:rgba(255,248,238,.82);font-size:13.5px;margin:0;max-width:520px}
+.pf-hero-bal{text-align:right;position:relative;z-index:1}
+.pf-hero-lbl{font-size:11.5px;text-transform:uppercase;letter-spacing:.08em;color:#F2D794;font-weight:600}
+.pf-hero-num{font-size:30px;font-weight:800;letter-spacing:-.02em;color:#FFFDF9;margin:2px 0}
+.pf-hero-pill{
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  font-size:12px;
+  font-weight:600;
+  padding:4px 10px;
+  border-radius:999px;
+  background:rgba(255,253,249,.13);
+  border:1px solid rgba(200,155,60,.35);
+  color:#FCE8B2;
+}
+
+/* Stat Cards */
+.pf-stat-ic{
+  width:34px;
+  height:34px;
+  border-radius:10px;
+  background:var(--bg2);
+  border:1px solid var(--bd);
+  display:grid;
+  place-items:center;
+  font-size:16px;
+}
+body.pf-dash-mode .big{font-size:25px;font-weight:750;letter-spacing:-.02em;color:var(--t);margin:8px 0 3px}
+
+/* Buttons & Inputs in Dashboard */
+body.pf-dash-mode .btn{
+  background:linear-gradient(135deg,#7A2338,#641B2D);
+  color:#FFFDF9;
+  border-radius:11px;
+  padding:9px 15px;
+  font-size:13.5px;
+  font-weight:600;
+  box-shadow:0 4px 12px rgba(122,35,56,.18);
+}
+body.pf-dash-mode .btn:hover{filter:brightness(1.07)}
+body.pf-dash-mode .btn.g{
+  background:#FFFFFF;
+  color:var(--t);
+  border:1px solid rgba(34,27,29,.14);
+  box-shadow:none;
+}
+body.pf-dash-mode .btn.g:hover{
+  background:var(--bg2);
+  border-color:rgba(122,35,56,.26);
+}
+body.pf-dash-mode .btn.d{background:var(--bad);color:#FFFDF9;box-shadow:none}
+body.pf-dash-mode .btn.sm{padding:6px 11px;font-size:12.5px;border-radius:9px}
+body.pf-dash-mode .link-btn{color:var(--p);font-weight:600}
+body.pf-dash-mode input,
+body.pf-dash-mode select,
+body.pf-dash-mode textarea{
+  background:#FBF8F3;
+  border:1px solid rgba(34,27,29,.15);
+  color:var(--t);
+  border-radius:10px;
+}
+body.pf-dash-mode input:focus,
+body.pf-dash-mode select:focus,
+body.pf-dash-mode textarea:focus{
+  outline:2px solid rgba(122,35,56,.28);
+  border-color:var(--p);
+  background:#FFFFFF;
+}
+body.pf-dash-mode .pill{
+  background:rgba(200,155,60,.16);
+  color:#7A5714;
+  font-weight:600;
+}
+body.pf-dash-mode .bar{background:rgba(34,27,29,.08);height:9px}
+body.pf-dash-mode .demo-banner{
+  background:rgba(200,155,60,.15);
+  border:1px solid rgba(200,155,60,.42);
+  color:#5A3E0B;
+}
+body.pf-dash-mode .alert.err-box{background:rgba(200,90,83,.1);border-color:rgba(200,90,83,.32);color:#8E2B25}
+body.pf-dash-mode .alert.ok-box{background:rgba(45,122,86,.1);border-color:rgba(45,122,86,.32);color:#1E573C}
+body.pf-dash-mode .alert.info-box{background:rgba(200,155,60,.14);border-color:rgba(200,155,60,.35);color:#5A3E0B}
+body.pf-dash-mode #m>div{
+  background:#FFFFFF;
+  border:1px solid var(--bd);
+  color:var(--t);
+  box-shadow:0 20px 50px rgba(34,27,29,.22);
+}
+body.pf-dash-mode .toast{
+  background:#221B1D;
+  color:#FFFDF9;
+  border:1px solid rgba(200,155,60,.35);
+}
+body.pf-dash-mode .toast.ok{border-color:rgba(45,122,86,.6);color:#D1FAE5}
+body.pf-dash-mode .toast.bad{border-color:rgba(200,90,83,.6);color:#FEE2E2}
+body.pf-dash-mode svg text{fill:var(--t2)}
+
+/* Interactive Overview Calendar */
+.pf-cal-card{grid-column:1 / -1}
+.pf-cal-layout{
+  display:grid;
+  grid-template-columns:minmax(0,1.08fr) minmax(0,.92fr);
+  gap:20px;
+  align-items:start;
+}
+.pf-cal-head{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  margin-bottom:12px;
+}
+.pf-cal-month{font-size:15px;font-weight:700;color:var(--t)}
+.pf-cal-nav{display:flex;gap:6px;align-items:center}
+.pf-cal-weekdays{
+  display:grid;
+  grid-template-columns:repeat(7,minmax(0,1fr));
+  gap:4px;
+  margin-bottom:6px;
+  text-align:center;
+  font-size:11px;
+  font-weight:700;
+  color:var(--t2);
+  text-transform:uppercase;
+  letter-spacing:.04em;
+}
+.pf-cal-grid{
+  display:grid;
+  grid-template-columns:repeat(7,minmax(0,1fr));
+  gap:5px;
+}
+.pf-cal-pad{min-height:40px}
+.pf-cal-day{
+  all:unset;
+  box-sizing:border-box;
+  cursor:pointer;
+  min-height:40px;
+  border-radius:11px;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  gap:3px;
+  font-size:13px;
+  font-weight:600;
+  color:var(--t);
+  background:var(--bg);
+  border:1px solid transparent;
+  transition:background .15s ease,border-color .15s ease,transform .12s ease,color .15s ease;
+}
+.pf-cal-day:hover{
+  background:var(--bg2);
+  border-color:rgba(122,35,56,.2);
+}
+.pf-cal-day.today{
+  border-color:var(--s);
+  background:rgba(200,155,60,.14);
+  color:#6A4A0B;
+}
+.pf-cal-day.selected{
+  background:linear-gradient(135deg,#7A2338,#641B2D);
+  color:#FFFDF9;
+  border-color:#7A2338;
+  box-shadow:0 6px 14px rgba(122,35,56,.24);
+}
+.pf-cal-dots{display:flex;gap:3px;height:5px;align-items:center}
+.pf-cal-dot{width:5px;height:5px;border-radius:50%;display:inline-block}
+.pf-cal-dot.inc{background:var(--ok)}
+.pf-cal-dot.exp{background:var(--bad)}
+.pf-cal-day.selected .pf-cal-dot.inc{background:#A7F3D0}
+.pf-cal-day.selected .pf-cal-dot.exp{background:#FECACA}
+
+.pf-cal-detail{
+  background:var(--bg);
+  border:1px solid var(--bd);
+  border-radius:14px;
+  padding:16px;
+}
+.pf-cal-stats{
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:8px;
+  margin:10px 0 12px;
+}
+.pf-cal-stat{
+  background:#FFFFFF;
+  border:1px solid var(--bd);
+  border-radius:10px;
+  padding:8px 10px;
+}
+.pf-cal-stat span{display:block;font-size:11px;color:var(--t2)}
+.pf-cal-stat b{font-size:13.5px;color:var(--t)}
+.pf-cal-stat b.inc{color:var(--ok)}
+.pf-cal-stat b.exp{color:var(--bad)}
+
+@media(max-width:900px){
+  .pf-cal-layout{grid-template-columns:1fr}
+}
+
+/* Mobile Pogo Bottom Navigation (exclusively <= 760px) */
+@media(max-width:760px){
+  body.pf-dash-mode nav.pf-sidebar{display:none!important}
+  body.pf-dash-mode main{
+    padding:16px 14px calc(114px + env(safe-area-inset-bottom,0px));
+  }
+  body.pf-dash-mode header h1{font-size:22px}
+  body.pf-dash-mode .pf-mob-logout{display:inline-flex}
+  .pf-hero-card{padding:18px;flex-direction:column;align-items:flex-start}
+  .pf-hero-bal{text-align:left}
+
+  body.pf-dash-mode nav.pf-mobile-nav{
+    display:grid;
+    grid-template-columns:repeat(6,minmax(0,1fr));
+    align-items:end;
+    position:fixed;
+    left:0;
+    right:0;
+    bottom:0;
+    z-index:45;
+    background:rgba(255,253,249,.95);
+    backdrop-filter:blur(14px);
+    -webkit-backdrop-filter:blur(14px);
+    border-top:1px solid rgba(34,27,29,.10);
+    box-shadow:0 -8px 28px rgba(34,27,29,.08);
+    padding:8px 6px calc(8px + env(safe-area-inset-bottom,0px));
+    overflow:visible;
+  }
+  body.pf-dash-mode nav.pf-mobile-nav button{
+    all:unset;
+    box-sizing:border-box;
+    cursor:pointer;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    justify-content:flex-end;
+    gap:3px;
+    padding:4px 2px;
+    color:var(--t2);
+    font-size:10px;
+    font-weight:600;
+    position:relative;
+    -webkit-tap-highlight-color:transparent;
+  }
+  body.pf-dash-mode nav.pf-mobile-nav .pf-pogo-ic{
+    width:38px;
+    height:38px;
+    border-radius:50%;
+    display:grid;
+    place-items:center;
+    background:transparent;
+    color:var(--t2);
+    transition:transform .42s cubic-bezier(.34,1.56,.64,1),background .22s ease,color .22s ease,box-shadow .28s ease;
+  }
+  body.pf-dash-mode nav.pf-mobile-nav .pf-pogo-ic svg{width:18px;height:18px}
+  body.pf-dash-mode nav.pf-mobile-nav .pf-pogo-lbl{
+    white-space:nowrap;
+    overflow:hidden;
+    text-overflow:ellipsis;
+    max-width:100%;
+    transition:color .2s ease,transform .25s ease;
+  }
+  body.pf-dash-mode nav.pf-mobile-nav button.a{
+    color:var(--p);
+  }
+  body.pf-dash-mode nav.pf-mobile-nav button.a .pf-pogo-ic{
+    background:linear-gradient(135deg,#7A2338,#9E304B);
+    color:#FFFDF9;
+    transform:translateY(-14px) scale(1.1);
+    box-shadow:0 8px 18px rgba(122,35,56,.32),0 0 0 4px #FBF8F3,0 0 0 5.5px rgba(200,155,60,.45);
+  }
+  body.pf-dash-mode nav.pf-mobile-nav button.a .pf-pogo-lbl{
+    color:var(--p);
+    font-weight:700;
+    transform:translateY(-2px);
+  }
+  @media(prefers-reduced-motion:no-preference){
+    body.pf-dash-mode nav.pf-mobile-nav button.a .pf-pogo-ic{
+      animation:pfPogoPop .48s cubic-bezier(.34,1.56,.64,1);
+    }
+  }
+  @keyframes pfPogoPop{
+    0%{transform:translateY(0) scale(.9)}
+    55%{transform:translateY(-19px) scale(1.16)}
+    80%{transform:translateY(-12px) scale(1.07)}
+    100%{transform:translateY(-14px) scale(1.1)}
+  }
+}
+
+@media(prefers-reduced-motion:reduce){
+  body.pf-dash-mode .card,
+  body.pf-dash-mode .pf-hero-card,
+  body.pf-dash-mode nav.pf-mobile-nav .pf-pogo-ic{
+    animation:none!important;
+    transition:none!important;
+  }
+}
+
+
+/* ==========================================================================
+   DASHBOARD ANIMATIONS, SKELETONS, POGO SLIDER & SAVINGS QUICK-ADD MODAL
+   ========================================================================== */
+@media(prefers-reduced-motion:no-preference){
+  /* Staggered card entrance */
+  body.pf-dash-mode .card{
+    animation:pfDashCardIn .42s cubic-bezier(.22,1,.36,1) both;
+  }
+  body.pf-dash-mode .grid > .card:nth-child(1){animation-delay:0ms}
+  body.pf-dash-mode .grid > .card:nth-child(2){animation-delay:55ms}
+  body.pf-dash-mode .grid > .card:nth-child(3){animation-delay:110ms}
+  body.pf-dash-mode .grid > .card:nth-child(4){animation-delay:165ms}
+  body.pf-dash-mode .grid > .card:nth-child(5){animation-delay:210ms}
+  body.pf-dash-mode .grid > .card:nth-child(6){animation-delay:255ms}
+
+  /* Smooth section transition on main content */
+  body.pf-dash-mode main > .grid,
+  body.pf-dash-mode main > .pf-hero-card{
+    animation:pfSectionIn .32s cubic-bezier(.22,1,.36,1) both;
+  }
+
+  /* Chart entrance animations */
+  .pf-bar-rect{
+    transform-box:fill-box;
+    transform-origin:bottom;
+    animation:pfBarGrow .55s cubic-bezier(.22,1,.36,1) both;
+  }
+  .pf-donut-seg{
+    animation:pfDonutFade .5s ease-out both;
+  }
+  .pf-line-path{
+    stroke-dasharray:1000;
+    stroke-dashoffset:1000;
+    animation:pfLineDraw .85s cubic-bezier(.22,1,.36,1) forwards;
+  }
+
+  /* Smooth progress bar fill */
+  body.pf-dash-mode .bar i{
+    transition:width .78s cubic-bezier(.22,1,.36,1);
+  }
+
+  /* Calendar detail smooth update */
+  .pf-cal-detail{
+    animation:pfCalDetailIn .22s cubic-bezier(.22,1,.36,1) both;
+  }
+
+  /* Modal & button polish */
+  #m.o{animation:pfBackdropIn .2s ease-out}
+  #m.o > div{animation:pfModalPop .26s cubic-bezier(.22,1,.36,1) both}
+}
+
+@keyframes pfSectionIn{
+  from{opacity:0;transform:translateY(8px)}
+  to{opacity:1;transform:translateY(0)}
+}
+@keyframes pfBarGrow{
+  from{transform:scaleY(0);opacity:.4}
+  to{transform:scaleY(1);opacity:1}
+}
+@keyframes pfDonutFade{
+  from{opacity:0}
+  to{opacity:1}
+}
+@keyframes pfLineDraw{
+  to{stroke-dashoffset:0}
+}
+@keyframes pfCalDetailIn{
+  from{opacity:0;transform:translateY(4px)}
+  to{opacity:1;transform:translateY(0)}
+}
+@keyframes pfBackdropIn{
+  from{opacity:0}
+  to{opacity:1}
+}
+@keyframes pfModalPop{
+  from{opacity:0;transform:translateY(10px) scale(.96)}
+  to{opacity:1;transform:translateY(0) scale(1)}
+}
+
+/* Button press feedback */
+body.pf-dash-mode .btn{
+  transition:transform .16s cubic-bezier(.22,1,.36,1),filter .16s ease,box-shadow .16s ease,background .16s ease;
+}
+body.pf-dash-mode .btn:hover:not(:disabled){transform:translateY(-1px)}
+body.pf-dash-mode .btn:active:not(:disabled){transform:scale(.96)}
+
+/* Loading Skeletons */
+.pf-skel-page{
+  width:100%;
+  max-width:1240px;
+  margin:0 auto;
+  padding:24px 20px;
+}
+.pf-skel{
+  position:relative;
+  overflow:hidden;
+  border-radius:16px;
+  background:rgba(148,163,184,.12);
+}
+.pf-skel::after{
+  content:"";
+  position:absolute;
+  inset:0;
+  transform:translateX(-100%);
+  background:linear-gradient(90deg,transparent,rgba(255,255,255,.16),transparent);
+  animation:pfSkelShimmer 1.35s ease-in-out infinite;
+}
+@keyframes pfSkelShimmer{
+  to{transform:translateX(100%)}
+}
+@media(prefers-reduced-motion:reduce){
+  .pf-skel::after{animation:none!important}
+}
+
+/* Mobile Pogo Sliding Glow Indicator (exclusively <= 760px) */
+@media(max-width:760px){
+  body.pf-dash-mode nav.pf-mobile-nav{
+    padding-left:6px;
+    padding-right:6px;
+  }
+  body.pf-dash-mode nav.pf-mobile-nav .pf-pogo-slider{
+    position:absolute;
+    left:6px;
+    top:0;
+    bottom:0;
+    width:calc((100% - 12px) / 6);
+    transform:translateX(calc(var(--pogo-idx,0) * 100%));
+    transition:transform .42s cubic-bezier(.34,1.56,.64,1);
+    pointer-events:none;
+    z-index:0;
+  }
+  body.pf-dash-mode nav.pf-mobile-nav .pf-pogo-slider::before{
+    content:"";
+    position:absolute;
+    top:-22px;
+    left:50%;
+    width:62px;
+    height:62px;
+    transform:translateX(-50%);
+    border-radius:50%;
+    background:radial-gradient(circle,rgba(200,155,60,.36) 0%,rgba(122,35,56,.18) 48%,transparent 74%);
+    filter:blur(6px);
+  }
+  body.pf-dash-mode nav.pf-mobile-nav .pf-pogo-slider::after{
+    content:"";
+    position:absolute;
+    top:0;
+    left:50%;
+    width:26px;
+    height:3px;
+    transform:translateX(-50%);
+    border-radius:0 0 4px 4px;
+    background:linear-gradient(90deg,#7A2338,#C89B3C);
+  }
+  body.pf-dash-mode nav.pf-mobile-nav button{
+    position:relative;
+    z-index:1;
+  }
+  body.pf-dash-mode nav.pf-mobile-nav button.a .pf-pogo-ic{
+    box-shadow:0 10px 22px rgba(122,35,56,.34),0 0 16px rgba(200,155,60,.45),0 0 0 4px #FBF8F3;
+  }
+}
+
+/* Savings Quick Add Money Modal */
+.pf-add-summary{
+  background:var(--bg2);
+  border:1px solid var(--bd);
+  border-radius:12px;
+  padding:12px 14px;
+  margin:10px 0 14px;
+}
+.pf-preset-grid{
+  display:grid;
+  grid-template-columns:repeat(4,minmax(0,1fr));
+  gap:8px;
+  margin:8px 0 12px;
+}
+.pf-preset-btn{
+  all:unset;
+  box-sizing:border-box;
+  cursor:pointer;
+  min-height:42px;
+  border-radius:11px;
+  border:1.5px solid var(--bd);
+  background:var(--bg);
+  color:var(--t);
+  font-weight:700;
+  font-size:13.5px;
+  text-align:center;
+  transition:border-color .16s ease,background .16s ease,transform .14s ease,color .16s ease;
+}
+.pf-preset-btn:hover{border-color:rgba(122,35,56,.35);background:var(--bg2)}
+.pf-preset-btn:active{transform:scale(.96)}
+.pf-preset-btn.active{
+  background:linear-gradient(135deg,#7A2338,#641B2D);
+  color:#FFFDF9;
+  border-color:#7A2338;
+  box-shadow:0 6px 14px rgba(122,35,56,.22);
+}
+.pf-add-preview{
+  background:rgba(45,122,86,.08);
+  border:1px solid rgba(45,122,86,.24);
+  border-radius:12px;
+  padding:10px 12px;
+  margin-top:10px;
+  font-size:13px;
+}
+@media(max-width:420px){
+  .pf-preset-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}

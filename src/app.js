@@ -1,8 +1,19 @@
 (() => {
   const CATS = ['Food', 'Transport', 'Education', 'Shopping', 'Entertainment', 'Bills', 'Health', 'Other'];
-  const COL = ['#8B5CF6', '#3B82F6', '#22C55E', '#F59E0B', '#EC4899', '#EF4444', '#14B8A6', '#94A3B8'];
-  const IC = { Overview: '◧', Transactions: '⇄', Budgets: '◔', Analytics: '▤', Savings: '✦', Settings: '⚙' };
+  const COL = ['#7A2338', '#C89B3C', '#2D7A56', '#C85A53', '#4A6FA5', '#8E6C88', '#A87C4F', '#6E6266'];
+  const IC = {
+    Overview: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>',
+    Transactions: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 3l4 4-4 4"/><path d="M20 7H4"/><path d="M8 21l-4-4 4-4"/><path d="M4 17h16"/></svg>',
+    Budgets: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/></svg>',
+    Analytics: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="M7 16v-4"/><path d="M12 16V8"/><path d="M17 16v-7"/></svg>',
+    Savings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l2.4 5.2 5.6.8-4 3.9.9 5.6L12 14.8l-4.9 2.7.9-5.6-4-3.9 5.6-.8z"/></svg>',
+    Settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c0 .69.4 1.31 1.03 1.58.29.12.6.17.91.17H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
+  };
   const PAGES = Object.keys(IC);
+  const nowInit = new Date();
+  let calYear = nowInit.getFullYear();
+  let calMonth = nowInit.getMonth();
+  let calSelectedDate = `${nowInit.getFullYear()}-${String(nowInit.getMonth() + 1).padStart(2, '0')}-${String(nowInit.getDate()).padStart(2, '0')}`;
   const TIPS = [
     'Pay yourself first: move savings aside the day money arrives.',
     'Track every small purchase; chai and snacks add up.',
@@ -344,7 +355,7 @@
       series.forEach((s, j) => {
         const v = Math.max(0, s[i]);
         const bh = (v / mx) * (h - 30);
-        o += `<rect x="${cx + (j ? 2 : -bw - 2)}" y="${h - 20 - bh}" width="${bw}" height="${bh}" rx="4" fill="${j ? '#3B82F6' : '#8B5CF6'}"><title>${fm(v)}</title></rect>`;
+        o += `<rect class="pf-bar-rect" style="animation-delay:${i * 45 + j * 25}ms" x="${cx + (j ? 2 : -bw - 2)}" y="${h - 20 - bh}" width="${bw}" height="${bh}" rx="4" fill="${j ? '#C89B3C' : '#7A2338'}"><title>${fm(v)}</title></rect>`;
       });
       o += `<text x="${cx}" y="${h - 4}" text-anchor="middle">${esc(k)}</text>`;
     });
@@ -358,20 +369,20 @@
     const r = 52;
     const c = 2 * Math.PI * r;
     let o = '<svg viewBox="0 0 140 140" width="160" role="img" aria-label="Expense donut chart"><g transform="rotate(-90 70 70)">';
-    data.forEach((d) => {
+    data.forEach((d, idx) => {
       const l = (d.v / tot) * c;
-      o += `<circle cx="70" cy="70" r="${r}" fill="none" stroke="${d.c}" stroke-width="18" stroke-dasharray="${l} ${c - l}" stroke-dashoffset="${-a}"><title>${esc(d.n)}: ${fm(d.v)}</title></circle>`;
+      o += `<circle class="pf-donut-seg" style="animation-delay:${idx * 55}ms" cx="70" cy="70" r="${r}" fill="none" stroke="${d.c}" stroke-width="18" stroke-dasharray="${l} ${c - l}" stroke-dashoffset="${-a}"><title>${esc(d.n)}: ${fm(d.v)}</title></circle>`;
       a += l;
     });
-    return `<div class="row" style="justify-content:center">${o}</g><text x="70" y="74" text-anchor="middle" style="fill:#F8FAFC;font-size:12px">${fm(tot)}</text></svg><div class="legend">${data.map((d) => `<div><span><i style="background:${d.c}"></i>${esc(d.n)} · ${fm(d.v)}</span></div>`).join('')}</div></div>`;
+    return `<div class="row" style="justify-content:center">${o}</g><text x="70" y="74" text-anchor="middle" style="fill:var(--t);font-size:12px;font-weight:700">${fm(tot)}</text></svg><div class="legend">${data.map((d) => `<div><span><i style="background:${d.c}"></i>${esc(d.n)} · ${fm(d.v)}</span></div>`).join('')}</div></div>`;
   }
 
   function line(keys, vals, h = 170) {
     const w = Math.max(300, keys.length * 60);
     const mx = Math.max(1, ...vals.map(Math.abs));
     const pts = vals.map((v, i) => [((i + 0.5) * w) / keys.length, h - 30 - (Math.max(0, v) / mx) * (h - 50)]);
-    return `<svg viewBox="0 0 ${w} ${h}" width="100%" role="img" aria-label="Savings trend"><polyline fill="none" stroke="#22C55E" stroke-width="3" points="${pts.map((p) => p.join(',')).join(' ')}"/>${pts
-      .map((p, i) => `<circle cx="${p[0]}" cy="${p[1]}" r="4" fill="#22C55E"><title>${fm(vals[i])}</title></circle><text x="${p[0]}" y="${h - 6}" text-anchor="middle">${esc(keys[i])}</text>`)
+    return `<svg viewBox="0 0 ${w} ${h}" width="100%" role="img" aria-label="Savings trend"><polyline class="pf-line-path" fill="none" stroke="#2D7A56" stroke-width="3" points="${pts.map((p) => p.join(',')).join(' ')}"/>${pts
+      .map((p, i) => `<circle cx="${p[0]}" cy="${p[1]}" r="4" fill="#2D7A56"><title>${fm(vals[i])}</title></circle><text x="${p[0]}" y="${h - 6}" text-anchor="middle">${esc(keys[i])}</text>`)
       .join('')}</svg>`;
   }
 
@@ -381,6 +392,75 @@
       c: COL[i],
       v: round2(txs.filter((x) => x.type === 'expense' && x.cat === n).reduce((s, x) => s + Number(x.amount), 0)),
     })).filter((d) => d.v > 0);
+  }
+
+  /* ---------- Interactive Overview Calendar ---------- */
+  function calDateLabel(dateStr) {
+    const t = today();
+    if (dateStr === t) return 'Today';
+    const ydt = new Date();
+    ydt.setDate(ydt.getDate() - 1);
+    if (dateStr === ds(ydt)) return 'Yesterday';
+    const [y, m, d] = dateStr.split('-').map(Number);
+    return new Date(y, m - 1, d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+  }
+
+  function renderCalendarInner() {
+    const tStr = today();
+    const monthLabel = new Date(calYear, calMonth, 1).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
+    const firstDow = (new Date(calYear, calMonth, 1).getDay() + 6) % 7; // Mon=0..Sun=6
+    const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
+    const ymPrefix = `${calYear}-${String(calMonth + 1).padStart(2, '0')}-`;
+
+    const dayMap = {};
+    S.txs.forEach((x) => {
+      if (x.date && x.date.startsWith(ymPrefix)) {
+        if (!dayMap[x.date]) dayMap[x.date] = { inc: false, exp: false };
+        if (x.type === 'income') dayMap[x.date].inc = true;
+        else dayMap[x.date].exp = true;
+      }
+    });
+
+    let cells = '';
+    for (let i = 0; i < firstDow; i++) cells += '<div class="pf-cal-pad" aria-hidden="true"></div>';
+    for (let d = 1; d <= daysInMonth; d++) {
+      const dateStr = `${ymPrefix}${String(d).padStart(2, '0')}`;
+      const flags = dayMap[dateStr];
+      const cls = ['pf-cal-day', dateStr === tStr ? 'today' : '', dateStr === calSelectedDate ? 'selected' : ''].filter(Boolean).join(' ');
+      const dots = flags
+        ? `${flags.inc ? '<i class="pf-cal-dot inc"></i>' : ''}${flags.exp ? '<i class="pf-cal-dot exp"></i>' : ''}`
+        : '';
+      cells += `<button type="button" class="${cls}" data-cal-date="${dateStr}" aria-pressed="${dateStr === calSelectedDate ? 'true' : 'false'}" aria-label="${dateStr}">${d}<span class="pf-cal-dots" aria-hidden="true">${dots}</span></button>`;
+    }
+
+    const selTxs = S.txs.filter((x) => x.date === calSelectedDate);
+    const selInc = sum(selTxs, 'income');
+    const selExp = sum(selTxs, 'expense');
+    const selNet = round2(selInc - selExp);
+
+    return `<div class="pf-cal-layout">
+  <div>
+    <div class="pf-cal-head">
+      <div><h2 style="margin:0">Activity Calendar</h2><div class="mut" style="font-size:12px">${esc(monthLabel)}</div></div>
+      <div class="pf-cal-nav">
+        <button type="button" class="btn g sm" id="cal-prev" aria-label="Previous month">‹</button>
+        <button type="button" class="btn g sm" id="cal-today">Today</button>
+        <button type="button" class="btn g sm" id="cal-next" aria-label="Next month">›</button>
+      </div>
+    </div>
+    <div class="pf-cal-weekdays"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span></div>
+    <div class="pf-cal-grid">${cells}</div>
+  </div>
+  <div class="pf-cal-detail">
+    <div class="row sp"><b>${esc(calDateLabel(calSelectedDate))}</b><span class="mut">${selTxs.length} ${selTxs.length === 1 ? 'transaction' : 'transactions'}</span></div>
+    <div class="pf-cal-stats">
+      <div class="pf-cal-stat"><span>Income</span><b class="inc">+${fm(selInc)}</b></div>
+      <div class="pf-cal-stat"><span>Expenses</span><b class="exp">−${fm(selExp)}</b></div>
+      <div class="pf-cal-stat"><span>Net</span><b class="${selNet >= 0 ? 'inc' : 'exp'}">${selNet >= 0 ? '+' : '−'}${fm(Math.abs(selNet))}</b></div>
+    </div>
+    <div>${selTxs.map((x) => txRow(x, false)).join('') || empty('No transactions on this date.')}</div>
+  </div>
+</div>`;
   }
 
   /* ---------- Dashboard Views ---------- */
@@ -402,7 +482,7 @@
       return `<span style="color:${(p > 0) !== !!bad ? 'var(--ok)' : 'var(--bad)'}">${p >= 0 ? '▲' : '▼'} ${Math.abs(p)}% vs last month</span>`;
     };
     const card = (l, v, ic, c) =>
-      `<div class="card"><div class="row sp"><span class="mut">${l}</span><span style="font-size:20px">${ic}</span></div><div class="big">${fm(v)}</div><div class="mut">${c}</div></div>`;
+      `<div class="card"><div class="row sp"><span class="mut">${l}</span><span class="pf-stat-ic">${ic}</span></div><div class="big" data-count-val="${v}">${fm(v)}</div><div class="mut">${c}</div></div>`;
 
     const keys = [5, 4, 3, 2, 1, 0].map(mk);
     const hl = S.budget ? (ex / S.budget) * 100 : 0;
@@ -420,14 +500,26 @@
         .join('') || empty('No category budgets yet.');
 
     const h = new Date().getHours();
-    return `<div class="card" style="margin-bottom:16px"><h2>${h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'}, ${esc(S.name)}! 👋</h2><p class="mut" style="margin:0">${S.txs.length ? 'Small habits compound. Every rupee tracked is a rupee understood.' : 'Your account is ready with ₹0 balance. Add your first income or expense to get started.'}</p></div>
+    return `<div class="pf-hero-card">
+  <div>
+    <h2>${h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'}, ${esc(S.name)}! 👋</h2>
+    <p class="pf-hero-sub">${S.txs.length ? TIPS[new Date().getDate() % TIPS.length] : 'Your account is ready with ₹0 balance. Add your first income or expense to get started.'}</p>
+  </div>
+  <div class="pf-hero-bal">
+    <div class="pf-hero-lbl">Total Balance</div>
+    <div class="pf-hero-num" data-count-val="${bal}">${fm(bal)}</div>
+    <span class="pf-hero-pill">${sav >= 0 ? 'Saved' : 'Overspent'} ${fm(Math.abs(sav))} this month</span>
+  </div>
+</div>
 <div class="grid g4">${card('Total Balance', bal, '💼', 'All time')}${card('Monthly Income', inc, '📥', cmp(inc, pi))}${card('Monthly Expenses', ex, '📤', cmp(ex, pe, 1))}${card('Monthly Savings', sav, '🐷', sav >= 0 ? 'Nice, you saved this month' : 'Spending exceeds income')}</div>
-<div class="grid g2" style="margin-top:16px"><div class="card"><h2>Income vs Expenses</h2><div class="legend"><span><i style="background:#8B5CF6"></i>Income</span><span><i style="background:#3B82F6"></i>Expense</span></div><div class="sw">${bars(keys.map(mn), [keys.map((q) => sum(inM(q), 'income')), keys.map((q) => sum(inM(q), 'expense'))])}</div></div>
-<div class="card"><h2>Expense breakdown</h2>${donut(catData(m))}</div>
-<div class="card"><div class="row sp"><h2>Recent transactions</h2><button class="btn g sm" data-nav="Transactions">View all</button></div>${[...S.txs].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5).map((x) => txRow(x, false)).join('') || empty('No transactions yet.')}</div>
-<div class="card"><h2>Budget overview</h2>${bl}</div>
-<div class="card"><h2>Spending health</h2><div class="big" style="color:${hs[1]}">${hs[0]}</div><div class="mut">${S.budget ? Math.round(hl) + '% of your ' + fm(S.budget) + ' monthly budget used' : 'Set a monthly budget in Budgets'}</div>${prog(hl, hs[1])}</div>
-<div class="card"><h2>💡 Daily tip</h2><p>${TIPS[new Date().getDate() % TIPS.length]}</p><p class="mut">Goal tip: even ${fm(500)} a week becomes ${fm(26000)} in a year.</p></div></div>`;
+<div class="grid g2" style="margin-top:16px">
+  <div class="card pf-cal-card" id="pf-cal-card">${renderCalendarInner()}</div>
+  <div class="card"><h2>Income vs Expenses</h2><div class="legend"><span><i style="background:#7A2338"></i>Income</span><span><i style="background:#C89B3C"></i>Expense</span></div><div class="sw">${bars(keys.map(mn), [keys.map((q) => sum(inM(q), 'income')), keys.map((q) => sum(inM(q), 'expense'))])}</div></div>
+  <div class="card"><h2>Expense breakdown</h2>${donut(catData(m))}</div>
+  <div class="card"><div class="row sp"><h2>Recent transactions</h2><button class="btn g sm" data-nav="Transactions">View all</button></div>${[...S.txs].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5).map((x) => txRow(x, false)).join('') || empty('No transactions yet.')}</div>
+  <div class="card"><h2>Budget overview</h2>${bl}</div>
+  <div class="card"><h2>Spending health</h2><div class="big" style="color:${hs[1]}">${hs[0]}</div><div class="mut">${S.budget ? Math.round(hl) + '% of your ' + fm(S.budget) + ' monthly budget used' : 'Set a monthly budget in Budgets'}</div>${prog(hl, hs[1])}</div>
+</div>`;
   }
 
   function filteredTxs() {
@@ -530,7 +622,8 @@
       .map((x) => {
         const rawP = x.target > 0 ? (x.saved / x.target) * 100 : 0;
         const p = Math.min(100, Math.max(0, rawP));
-        return `<div class="card"><div class="row sp"><b>${esc(x.name)}</b><span><button class="btn g sm" data-edit-g="${esc(x.id)}">✎</button> <button class="btn g sm" data-del-g="${esc(x.id)}">🗑</button></span></div><div class="big">${Math.round(rawP)}%</div>${prog(p)}<div class="row sp mut"><span>${fm(x.saved)} of ${fm(x.target)}</span><span>${fm(Math.max(0, round2(x.target - x.saved)))} to go</span></div><div class="mut">Target: ${x.date ? new Date(`${x.date}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : 'no date'}</div><p style="font-size:13px;margin:8px 0 0">${rawP >= 100 ? '🎉 Goal reached!' : rawP >= 50 ? 'Over halfway, keep going!' : 'Every contribution counts.'}</p></div>`;
+        const rem = Math.max(0, round2(x.target - x.saved));
+        return `<div class="card"><div class="row sp"><b>${esc(x.name)}</b><span><button class="btn g sm" aria-label="Edit goal" data-edit-g="${esc(x.id)}">✎</button> <button class="btn g sm" aria-label="Delete goal" data-del-g="${esc(x.id)}">🗑</button></span></div><div class="big">${Math.round(rawP)}%</div>${prog(p)}<div class="row sp mut"><span>${fm(x.saved)} of ${fm(x.target)}</span><span>${fm(rem)} to go</span></div><div class="row sp" style="margin-top:10px;align-items:center"><span class="mut">Target: ${x.date ? new Date(`${x.date}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : 'no date'}</span><button type="button" class="btn sm" data-add-g="${esc(x.id)}" ${rem <= 0 ? 'disabled' : ''}>${rem <= 0 ? 'Goal Reached ✓' : '+ Add Money'}</button></div><p style="font-size:13px;margin:8px 0 0">${rawP >= 100 ? '🎉 Goal reached!' : rawP >= 50 ? 'Over halfway, keep going!' : 'Every contribution counts.'}</p></div>`;
       })
       .join('');
     return `<div class="row sp" style="margin-bottom:12px"><h2 style="margin:0">Savings goals</h2><button class="btn" id="btn-add-g">+ New goal</button></div><div class="grid g2">${g || '<div class="card">' + empty('No goals yet. Start saving for something you want!') + '</div>'}</div>`;
@@ -557,7 +650,7 @@
 <label for="s1">Display name</label><input id="s1" value="${esc(S.name)}" autocomplete="name" required>
 <label>Username</label><input value="${S.username ? '@' + esc(S.username) : 'Not set'}" disabled>
 <label for="s2">Currency</label><select id="s2">${[['INR', '₹ Indian Rupee'], ['USD', '$ US Dollar'], ['EUR', '€ Euro']].map((c) => `<option value="${c[0]}" ${S.cur === c[0] ? 'selected' : ''}>${c[1]}</option>`).join('')}</select>
-<label>Theme</label><input value="Dark" disabled>
+<label>Theme</label><input value="Warm Ivory & Burgundy" disabled>
 <div class="row" style="margin-top:16px"><button type="submit" class="btn" id="btn-save-settings">Save profile</button></div>
 </form></div>
 <div class="card"><h2>Recovery Email (Optional)</h2>
@@ -799,6 +892,116 @@ ${demoMode ? `<button class="btn" id="btn-exit-demo">Sign in / Create Account</b
         handleSupabaseError(err, 'Could not save goal.');
         btn.disabled = false;
         btn.textContent = 'Save';
+      }
+    };
+  }
+
+  function gAddMoney(id) {
+    const x = S.goals.find((g) => g.id === id);
+    if (!x) return;
+    const rem = Math.max(0, round2(x.target - x.saved));
+    if (rem <= 0) {
+      toast('This savings goal has already reached its target!', 'ok');
+      return;
+    }
+    const presets = [100, 200, 500, 1000];
+    let selectedAmt = Math.min(500, rem);
+    let submitting = false;
+
+    openM(`<form id="gm-form" novalidate>
+  <h2 style="margin-bottom:4px">Add Money to ${esc(x.name)}</h2>
+  <div class="pf-add-summary">
+    <div class="row sp"><span>Currently saved</span><b>${fm(x.saved)}</b></div>
+    <div class="row sp mut" style="margin-top:4px"><span>Target: ${fm(x.target)}</span><span>Remaining: ${fm(rem)}</span></div>
+  </div>
+  <label>Choose an amount</label>
+  <div class="pf-preset-grid">
+    ${presets.map((p) => `<button type="button" class="pf-preset-btn${p === selectedAmt ? ' active' : ''}" data-gm-preset="${p}" ${p > rem ? 'disabled title="Exceeds remaining target"' : ''}>+${fm(p)}</button>`).join('')}
+  </div>
+  <label for="gm-custom">Or enter custom amount</label>
+  <input id="gm-custom" type="number" min="0.01" max="${rem}" step="0.01" value="${selectedAmt > 0 ? selectedAmt : ''}" placeholder="Enter amount">
+  <div class="pf-add-preview" id="gm-preview"></div>
+  <div class="err" id="gm-err"></div>
+  <div class="row" style="margin-top:14px">
+    <button type="submit" class="btn" id="gm-confirm">Confirm Add Money</button>
+    <button type="button" class="btn g" id="gm-cancel">Cancel</button>
+  </div>
+</form>`);
+
+    const updatePreview = () => {
+      const val = round2(parseFloat($('gm-custom').value));
+      const pv = $('gm-preview');
+      const err = $('gm-err');
+      err.textContent = '';
+      if (!Number.isFinite(val) || val <= 0) {
+        pv.innerHTML = `<span class="mut">Enter an amount between ${fm(1)} and ${fm(rem)}.</span>`;
+        return null;
+      }
+      if (val > rem) {
+        err.textContent = `Amount exceeds remaining target (${fm(rem)}).`;
+        pv.innerHTML = `<span class="mut">Maximum allowed: ${fm(rem)}</span>`;
+        return null;
+      }
+      const nextSaved = round2(x.saved + val);
+      const nextRem = Math.max(0, round2(x.target - nextSaved));
+      const nextPct = x.target > 0 ? Math.min(100, Math.round((nextSaved / x.target) * 100)) : 0;
+      pv.innerHTML = `<div class="row sp"><span>New saved: <b>${fm(nextSaved)}</b></span><span><b>${nextPct}%</b> of goal</span></div><div class="mut" style="margin-top:3px">Remaining after deposit: ${fm(nextRem)}</div>`;
+      return val;
+    };
+
+    updatePreview();
+    $('gm-cancel').onclick = closeM;
+    document.querySelectorAll('[data-gm-preset]').forEach((btn) => {
+      btn.onclick = () => {
+        const val = Number(btn.dataset.gmPreset);
+        selectedAmt = val;
+        $('gm-custom').value = String(val);
+        document.querySelectorAll('[data-gm-preset]').forEach((b) => b.classList.toggle('active', b === btn));
+        updatePreview();
+      };
+    });
+    $('gm-custom').addEventListener('input', () => {
+      const val = round2(parseFloat($('gm-custom').value));
+      document.querySelectorAll('[data-gm-preset]').forEach((b) => b.classList.toggle('active', Number(b.dataset.gmPreset) === val));
+      updatePreview();
+    });
+
+    $('gm-form').onsubmit = async (e) => {
+      e.preventDefault();
+      if (submitting) return;
+      const uidVal = requireUserId();
+      if (!uidVal) return;
+      const addAmt = updatePreview();
+      if (!addAmt) return;
+
+      submitting = true;
+      const btn = $('gm-confirm');
+      btn.disabled = true;
+      btn.textContent = 'Adding…';
+      const newSaved = round2(x.saved + addAmt);
+
+      try {
+        if (demoMode) {
+          S.goals = S.goals.map((g) => (g.id === id ? { ...g, saved: newSaved } : g));
+        } else {
+          const { data, error } = await sb
+            .from('savings_goals')
+            .update({ saved_amount: newSaved })
+            .eq('id', id)
+            .eq('user_id', uidVal)
+            .select()
+            .single();
+          if (error) throw error;
+          S.goals = S.goals.map((g) => (g.id === id ? { ...g, saved: Number(data.saved_amount || 0) } : g));
+        }
+        closeM();
+        toast(`Added ${fm(addAmt)} to ${x.name}!`);
+        render();
+      } catch (err) {
+        submitting = false;
+        handleSupabaseError(err, 'Could not add money to goal.');
+        btn.disabled = false;
+        btn.textContent = 'Confirm Add Money';
       }
     };
   }
@@ -1452,35 +1655,73 @@ ${demoMode ? `<button class="btn" id="btn-exit-demo">Sign in / Create Account</b
     render();
   }
 
+  let lastPogoIdx = 0;
+
+  function animateCountUps() {
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const els = document.querySelectorAll('[data-count-val]');
+    if (!els.length) return;
+    const start = performance.now();
+    const dur = 440;
+    const targets = Array.from(els).map((el) => ({ el, target: Number(el.dataset.countVal || 0) }));
+    const step = (now) => {
+      const t = Math.min(1, (now - start) / dur);
+      const eased = 1 - Math.pow(1 - t, 3);
+      targets.forEach(({ el, target }) => {
+        el.textContent = fm(t < 1 ? target * eased : target);
+      });
+      if (t < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
+
   function render() {
     if (appLoading) {
-      $('app').innerHTML = `<div class="auth-wrap"><div class="card auth-card" style="text-align:center;padding:32px"><div class="spinner lg"></div><p class="mut" style="margin-top:14px">Loading Student Finance…</p></div></div>`;
+      document.body.classList.remove('pf-dash-mode');
+      $('app').innerHTML = `<div class="pf-skel-page">
+  <div class="pf-skel" style="height:108px;margin-bottom:16px"></div>
+  <div class="grid g4" style="margin-bottom:16px">
+    <div class="pf-skel" style="height:98px"></div>
+    <div class="pf-skel" style="height:98px"></div>
+    <div class="pf-skel" style="height:98px"></div>
+    <div class="pf-skel" style="height:98px"></div>
+  </div>
+  <div class="grid g2">
+    <div class="pf-skel" style="height:240px"></div>
+    <div class="pf-skel" style="height:240px"></div>
+  </div>
+</div>`;
       return;
     }
 
     if (authView === 'recovery' && session) {
+      document.body.classList.remove('pf-dash-mode');
       renderAuth();
       return;
     }
 
     if (!demoMode && (!session || !S)) {
+      document.body.classList.remove('pf-dash-mode');
       renderAuth();
       return;
     }
 
     if (!demoMode && needsProfileName) {
+      document.body.classList.remove('pf-dash-mode');
       window.PennyFlowLamp?.unmount();
       renderProfileSetup();
       return;
     }
 
     if (!demoMode && needsUsername) {
+      document.body.classList.remove('pf-dash-mode');
       window.PennyFlowLamp?.unmount();
       renderUsernameSetup();
       return;
     }
 
     window.PennyFlowLamp?.unmount();
+    document.body.classList.add('pf-dash-mode');
 
     const initials = (S.name || 'S').trim().slice(0, 1).toUpperCase();
     const subLabel = S.username ? `@${S.username}` : S.email;
@@ -1488,28 +1729,78 @@ ${demoMode ? `<button class="btn" id="btn-exit-demo">Sign in / Create Account</b
       ? `<div class="demo-banner"><span><strong>Demo Mode:</strong> Sample data only — not saved to any account.</span><button class="btn sm" id="banner-signin">Sign in to save real data</button></div>`
       : '';
 
-    $('app').innerHTML = `<nav class="${col ? 'c' : ''}" aria-label="Main">
-  <div class="brand">💸 <span><b>Student</b> Finance</span></div>
-  ${PAGES.map((p) => `<button class="${p === page ? 'a' : ''}" data-nav="${p}" ${p === page ? 'aria-current="page"' : ''}><span>${IC[p]}</span><span class="l">${p}</span></button>`).join('')}
+    $('app').innerHTML = `<nav class="pf-sidebar ${col ? 'c' : ''}" aria-label="Main">
+  <div class="brand"><span class="pf-brand-orb" aria-hidden="true"></span><span><b>Penny</b>Flow</span></div>
+  ${PAGES.map((p) => `<button class="${p === page ? 'a' : ''}" data-nav="${p}" ${p === page ? 'aria-current="page"' : ''}><span class="pf-nav-ic">${IC[p]}</span><span class="l">${p}</span></button>`).join('')}
   <div class="nav-footer">
     <div class="user-chip"><div class="avatar">${esc(initials)}</div><div class="user-meta"><div class="uname">${esc(S.name)}</div><div class="uemail">${esc(subLabel)}</div></div></div>
-    <button id="nav-logout" aria-label="Log out"><span>↪</span><span class="l">${demoMode ? 'Exit Demo' : 'Log out'}</span></button>
-    <button id="tg" aria-label="Collapse sidebar"><span>${col ? '»' : '«'}</span><span class="l">Collapse</span></button>
+    <button id="nav-logout" aria-label="Log out"><span class="pf-nav-ic">↪</span><span class="l">${demoMode ? 'Exit Demo' : 'Log out'}</span></button>
+    <button id="tg" aria-label="Collapse sidebar"><span class="pf-nav-ic">${col ? '»' : '«'}</span><span class="l">Collapse</span></button>
   </div>
 </nav>
 <main>
   ${demoBanner}
   <header>
     <div><h1>${page}</h1><div class="mut">${new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</div></div>
-    <div class="row"><button class="btn" id="hdr-exp">+ Quick expense</button><button class="btn g" id="hdr-inc">+ Quick income</button></div>
+    <div class="pf-hdr-actions">
+      <button class="btn" id="hdr-exp">+ Quick expense</button>
+      <button class="btn g" id="hdr-inc">+ Quick income</button>
+      <button class="btn g sm pf-mob-logout" id="mob-logout" aria-label="${demoMode ? 'Exit Demo' : 'Log out'}">${demoMode ? 'Exit Demo' : 'Log out'}</button>
+    </div>
   </header>
   ${VIEWS[page]()}
-</main>`;
+</main>
+<nav class="pf-mobile-nav" aria-label="Mobile navigation">
+  <span class="pf-pogo-slider" id="pf-pogo-slider" style="--pogo-idx:${lastPogoIdx}" aria-hidden="true"></span>
+  ${PAGES.map((p) => `<button class="${p === page ? 'a' : ''}" data-nav="${p}" ${p === page ? 'aria-current="page"' : ''}><span class="pf-pogo-ic">${IC[p]}</span><span class="pf-pogo-lbl">${p === 'Transactions' ? 'Txns' : p}</span></button>`).join('')}
+</nav>`;
+
+    const nextIdx = Math.max(0, PAGES.indexOf(page));
+    const slider = $('pf-pogo-slider');
+    if (slider) {
+      requestAnimationFrame(() => {
+        slider.style.setProperty('--pogo-idx', String(nextIdx));
+      });
+    }
+    lastPogoIdx = nextIdx;
 
     bindDashboardEvents();
+    animateCountUps();
     requestAnimationFrame(() =>
       setTimeout(() => document.querySelectorAll('.bar i').forEach((e) => { e.style.width = `${e.dataset.w}%`; }), 30)
     );
+  }
+
+  function bindCalendarEvents() {
+    const refreshCal = () => {
+      const card = $('pf-cal-card');
+      if (!card) return;
+      card.innerHTML = renderCalendarInner();
+      bindCalendarEvents();
+    };
+    $('cal-prev')?.addEventListener('click', () => {
+      calMonth -= 1;
+      if (calMonth < 0) { calMonth = 11; calYear -= 1; }
+      refreshCal();
+    });
+    $('cal-next')?.addEventListener('click', () => {
+      calMonth += 1;
+      if (calMonth > 11) { calMonth = 0; calYear += 1; }
+      refreshCal();
+    });
+    $('cal-today')?.addEventListener('click', () => {
+      const now = new Date();
+      calYear = now.getFullYear();
+      calMonth = now.getMonth();
+      calSelectedDate = ds(now);
+      refreshCal();
+    });
+    document.querySelectorAll('[data-cal-date]').forEach((b) => {
+      b.onclick = () => {
+        calSelectedDate = b.dataset.calDate;
+        refreshCal();
+      };
+    });
   }
 
   function bindDashboardEvents() {
@@ -1518,7 +1809,9 @@ ${demoMode ? `<button class="btn" id="btn-exit-demo">Sign in / Create Account</b
     });
     $('tg')?.addEventListener('click', () => { col = !col; render(); });
     $('nav-logout')?.addEventListener('click', logout);
+    $('mob-logout')?.addEventListener('click', logout);
     $('banner-signin')?.addEventListener('click', logout);
+    bindCalendarEvents();
     $('hdr-exp')?.addEventListener('click', () => txForm(null, 'expense'));
     $('hdr-inc')?.addEventListener('click', () => txForm(null, 'income'));
 
@@ -1541,6 +1834,7 @@ ${demoMode ? `<button class="btn" id="btn-exit-demo">Sign in / Create Account</b
     document.querySelectorAll('[data-rng]').forEach((b) => { b.onclick = () => { rng = b.dataset.rng; render(); }; });
 
     $('btn-add-g')?.addEventListener('click', () => gForm());
+    document.querySelectorAll('[data-add-g]').forEach((b) => { b.onclick = () => gAddMoney(b.dataset.addG); });
     document.querySelectorAll('[data-edit-g]').forEach((b) => { b.onclick = () => gForm(b.dataset.editG); });
     document.querySelectorAll('[data-del-g]').forEach((b) => { b.onclick = () => delG(b.dataset.delG); });
 
