@@ -127,14 +127,21 @@
   const inM = (k) => (S?.txs || []).filter((x) => x.date.startsWith(k));
 
   let toastTimer;
+  let toastExitTimer;
   function toast(msg, type = 'ok') {
     const root = $('toast-root');
     if (!root) return;
-    root.innerHTML = `<div class="toast ${type}" role="status">${esc(msg)}</div>`;
     clearTimeout(toastTimer);
+    clearTimeout(toastExitTimer);
+    root.innerHTML = `<div class="toast ${type}" role="status">${esc(msg)}</div>`;
     toastTimer = setTimeout(() => {
-      root.innerHTML = '';
-    }, 3500);
+      const el = root.querySelector('.toast');
+      if (!el) { root.innerHTML = ''; return; }
+      el.classList.add('pf-toast-out');
+      toastExitTimer = setTimeout(() => {
+        root.innerHTML = '';
+      }, 220);
+    }, 3300);
   }
 
   function handleSupabaseError(err, fallbackMsg = 'Something went wrong.') {
@@ -1807,6 +1814,29 @@ ${tempBox}`;
   /* ---------- Main Shell & Event Wiring ---------- */
   const VIEWS = { Overview: overview, Transactions: txs, Budgets: budgets, Analytics: analytics, Savings: savings, Settings: settings, Admin: admin };
 
+  const seenAnimSections = new Set();
+
+  function syncNavIndicators() {
+    const nextIdx = Math.max(0, PAGES.indexOf(page));
+    const slider = $('pf-pogo-slider');
+    if (slider) {
+      requestAnimationFrame(() => {
+        slider.style.setProperty('--pogo-idx', String(nextIdx));
+      });
+    }
+    lastPogoIdx = nextIdx;
+
+    const pill = $('pf-nav-pill');
+    const activeBtn = document.querySelector(`nav.pf-sidebar [data-nav="${page}"]`);
+    if (pill && activeBtn) {
+      pill.style.transform = `translateY(${activeBtn.offsetTop}px)`;
+      pill.style.height = `${activeBtn.offsetHeight}px`;
+      pill.style.opacity = '1';
+    } else if (pill) {
+      pill.style.opacity = '0';
+    }
+  }
+
   function go(p) {
     if (p === 'Admin' && (demoMode || !isAdmin)) return;
     if (page === 'Admin' && p !== 'Admin') {
@@ -1815,11 +1845,42 @@ ${tempBox}`;
       adminErrorMsg = '';
     }
     page = p;
+    const stage = $('pf-view-stage');
+    if (document.body.classList.contains('pf-dash-mode') && stage && $('pf-sidebar')) {
+      const titleEl = $('pf-page-title');
+      if (titleEl) titleEl.textContent = page;
+
+      document.querySelectorAll('nav.pf-sidebar [data-nav], nav.pf-mobile-nav [data-nav]').forEach((btn) => {
+        const isActive = btn.dataset.nav === page;
+        btn.classList.toggle('a', isActive);
+        if (isActive) btn.setAttribute('aria-current', 'page');
+        else btn.removeAttribute('aria-current');
+      });
+
+      const firstVisit = !seenAnimSections.has(page);
+      seenAnimSections.add(page);
+      const nextStage = document.createElement('div');
+      nextStage.id = 'pf-view-stage';
+      nextStage.className = `pf-view-stage${firstVisit ? ' pf-anim-charts' : ''}`;
+      nextStage.innerHTML = VIEWS[page]();
+      stage.replaceWith(nextStage);
+
+      syncNavIndicators();
+      bindDashboardEvents();
+      if (firstVisit) animateCountUps();
+      requestAnimationFrame(() =>
+        setTimeout(() => document.querySelectorAll('.bar i').forEach((e) => { e.style.width = `${e.dataset.w}%`; }), 30)
+      );
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+
     render();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   async function logout() {
+    seenAnimSections.clear();
     mustChangePassword = false;
     isAdmin = false;
     adminSearchUser = '';
@@ -1933,9 +1994,15 @@ ${tempBox}`;
       ? `<div class="demo-banner"><span><strong>Demo Mode:</strong> Sample data only — not saved to any account.</span><button class="btn sm" id="banner-signin">Sign in to save real data</button></div>`
       : '';
 
-    $('app').innerHTML = `<nav class="pf-sidebar ${col ? 'c' : ''}" aria-label="Main">
+    const firstVisit = !seenAnimSections.has(page);
+    seenAnimSections.add(page);
+
+    $('app').innerHTML = `<nav class="pf-sidebar ${col ? 'c' : ''}" id="pf-sidebar" aria-label="Main">
   <div class="brand"><span class="pf-brand-orb" aria-hidden="true"></span><span><b>Penny</b>Flow</span></div>
-  ${visiblePages.map((p) => `<button class="${p === page ? 'a' : ''}" data-nav="${p}" ${p === page ? 'aria-current="page"' : ''}><span class="pf-nav-ic">${IC[p]}</span><span class="l">${p}</span></button>`).join('')}
+  <div class="pf-nav-list" id="pf-nav-list">
+    <span class="pf-nav-pill" id="pf-nav-pill" aria-hidden="true"></span>
+    ${visiblePages.map((p) => `<button class="${p === page ? 'a' : ''}" data-nav="${p}" ${p === page ? 'aria-current="page"' : ''}><span class="pf-nav-ic">${IC[p]}</span><span class="l">${p}</span></button>`).join('')}
+  </div>
   <div class="nav-footer">
     <div class="user-chip"><div class="avatar">${esc(initials)}</div><div class="user-meta"><div class="uname">${esc(S.name)}</div><div class="uemail">${esc(subLabel)}</div></div></div>
     <button id="nav-logout" aria-label="Log out"><span class="pf-nav-ic">↪</span><span class="l">${demoMode ? 'Exit Demo' : 'Log out'}</span></button>
@@ -1945,31 +2012,23 @@ ${tempBox}`;
 <main>
   ${demoBanner}
   <header>
-    <div><h1>${page}</h1><div class="mut">${new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</div></div>
+    <div><h1 id="pf-page-title">${page}</h1><div class="mut">${new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</div></div>
     <div class="pf-hdr-actions">
       <button class="btn" id="hdr-exp">+ Quick expense</button>
       <button class="btn g" id="hdr-inc">+ Quick income</button>
       <button class="btn g sm pf-mob-logout" id="mob-logout" aria-label="${demoMode ? 'Exit Demo' : 'Log out'}">${demoMode ? 'Exit Demo' : 'Log out'}</button>
     </div>
   </header>
-  ${VIEWS[page]()}
+  <div class="pf-view-stage${firstVisit ? ' pf-anim-charts' : ''}" id="pf-view-stage">${VIEWS[page]()}</div>
 </main>
 <nav class="pf-mobile-nav" aria-label="Mobile navigation">
   <span class="pf-pogo-slider" id="pf-pogo-slider" style="--pogo-idx:${lastPogoIdx}" aria-hidden="true"></span>
   ${PAGES.map((p) => `<button class="${p === page ? 'a' : ''}" data-nav="${p}" ${p === page ? 'aria-current="page"' : ''}><span class="pf-pogo-ic">${IC[p]}</span><span class="pf-pogo-lbl">${p === 'Transactions' ? 'Txns' : p}</span></button>`).join('')}
 </nav>`;
 
-    const nextIdx = Math.max(0, PAGES.indexOf(page));
-    const slider = $('pf-pogo-slider');
-    if (slider) {
-      requestAnimationFrame(() => {
-        slider.style.setProperty('--pogo-idx', String(nextIdx));
-      });
-    }
-    lastPogoIdx = nextIdx;
-
+    syncNavIndicators();
     bindDashboardEvents();
-    animateCountUps();
+    if (firstVisit) animateCountUps();
     requestAnimationFrame(() =>
       setTimeout(() => document.querySelectorAll('.bar i').forEach((e) => { e.style.width = `${e.dataset.w}%`; }), 30)
     );
@@ -2011,13 +2070,27 @@ ${tempBox}`;
     document.querySelectorAll('[data-nav]').forEach((btn) => {
       btn.onclick = () => go(btn.dataset.nav);
     });
-    $('tg')?.addEventListener('click', () => { col = !col; render(); });
-    $('nav-logout')?.addEventListener('click', logout);
-    $('mob-logout')?.addEventListener('click', logout);
-    $('banner-signin')?.addEventListener('click', logout);
+    const tgBtn = $('tg');
+    if (tgBtn) {
+      tgBtn.onclick = () => {
+        col = !col;
+        const sbEl = $('pf-sidebar');
+        if (sbEl) {
+          sbEl.classList.toggle('c', col);
+          const ic = tgBtn.querySelector('.pf-nav-ic');
+          if (ic) ic.textContent = col ? '»' : '«';
+          requestAnimationFrame(syncNavIndicators);
+        } else {
+          render();
+        }
+      };
+    }
+    if ($('nav-logout')) $('nav-logout').onclick = logout;
+    if ($('mob-logout')) $('mob-logout').onclick = logout;
+    if ($('banner-signin')) $('banner-signin').onclick = logout;
     bindCalendarEvents();
-    $('hdr-exp')?.addEventListener('click', () => txForm(null, 'expense'));
-    $('hdr-inc')?.addEventListener('click', () => txForm(null, 'income'));
+    if ($('hdr-exp')) $('hdr-exp').onclick = () => txForm(null, 'expense');
+    if ($('hdr-inc')) $('hdr-inc').onclick = () => txForm(null, 'income');
 
     $('btn-add-inc')?.addEventListener('click', () => txForm(null, 'income'));
     $('btn-add-exp')?.addEventListener('click', () => txForm(null, 'expense'));
