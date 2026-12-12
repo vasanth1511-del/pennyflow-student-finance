@@ -6,6 +6,7 @@ import {
   handleOptions,
   hashIp,
   hashOtp,
+  isAccountLocked,
   isEmailDeliveryConfigured,
   jsonRes,
   parseJsonBody,
@@ -95,6 +96,9 @@ Deno.serve(async (req) => {
     if (authErr || !userRes?.user?.id) {
       return jsonRes(req, 401, { error: 'Session expired. Please log in again.' });
     }
+    if (await isAccountLocked(admin, userRes.user)) {
+      return jsonRes(req, 403, { error: 'Password change required before continuing.' });
+    }
 
     const userId = userRes.user.id;
     if (body.action === 'request' && !isEmailDeliveryConfigured()) {
@@ -102,6 +106,8 @@ Deno.serve(async (req) => {
     }
 
     const ipHash = await hashIp(req);
+    const formatWait = (secs: number) =>
+      secs < 60 ? `${secs} second${secs === 1 ? '' : 's'}` : `${Math.ceil(secs / 60)} minute${Math.ceil(secs / 60) === 1 ? '' : 's'}`;
 
     if (body.action === 'request') {
       const email = String(body.email || '').trim().toLowerCase();
@@ -109,16 +115,21 @@ Deno.serve(async (req) => {
         return jsonRes(req, 400, { error: 'Enter a valid email address.' });
       }
 
-      const ipRl = await enforceRateLimit(admin, `rec_req_ip:${ipHash}`, 3600, 10);
+      // 1. IP-based abuse protection (15 requests / hour)
+      const ipRl = await enforceRateLimit(admin, `rec_req_ip:${ipHash}`, 3600, 15);
       if (!ipRl.allowed) {
-        return jsonRes(req, 429, { error: 'Too many verification requests. Please try again later.' });
-      }
-      const uRl = await enforceRateLimit(admin, `rec_req_u:${userId}`, 3600, 5);
-      if (!uRl.allowed) {
-        return jsonRes(req, 429, { error: 'Email verification limit reached. Please wait an hour.' });
+        console.warn('recovery-email: rate limit hit', { userId, bucket: 'rec_req_ip', retryAfterSeconds: ipRl.retryAfterSeconds });
+        return jsonRes(req, 429, { error: `Too many verification requests. Please wait ${formatWait(ipRl.retryAfterSeconds)}.` });
       }
 
-      // 60-second resend cooldown
+      // 2. Separate per-user request-attempt protection (15 attempts / hour, includes failed attempts)
+      const attemptRl = await enforceRateLimit(admin, `rec_req_attempt_u:${userId}`, 3600, 15);
+      if (!attemptRl.allowed) {
+        console.warn('recovery-email: rate limit hit', { userId, bucket: 'rec_req_attempt_u', retryAfterSeconds: attemptRl.retryAfterSeconds });
+        return jsonRes(req, 429, { error: `Too many verification attempts. Please wait ${formatWait(attemptRl.retryAfterSeconds)}.` });
+      }
+
+      // 3. 60-second resend cooldown checked BEFORE hourly successful-send quota
       const { data: latest } = await admin
         .from('auth_tokens')
         .select('created_at')
@@ -128,8 +139,13 @@ Deno.serve(async (req) => {
         .limit(1)
         .maybeSingle();
 
-      if (latest && Date.now() - new Date(latest.created_at).getTime() < 60_000) {
-        return jsonRes(req, 429, { error: 'Please wait 60 seconds before requesting another code.' });
+      if (latest) {
+        const elapsedMs = Date.now() - new Date(latest.created_at).getTime();
+        if (elapsedMs < 60_000) {
+          const waitSec = Math.max(1, Math.ceil((60_000 - elapsedMs) / 1000));
+          console.warn('recovery-email: rate limit hit', { userId, bucket: 'cooldown_60s', retryAfterSeconds: waitSec });
+          return jsonRes(req, 429, { error: `Please wait ${formatWait(waitSec)} before requesting another code.` });
+        }
       }
 
       const { error: claimErr } = await admin.rpc('claim_pending_recovery_email', {
@@ -137,6 +153,11 @@ Deno.serve(async (req) => {
         p_email: email,
       });
       if (claimErr) {
+        console.error('recovery-email: claim_pending_recovery_email failed', {
+          userId,
+          code: claimErr.code,
+          message: claimErr.message,
+        });
         if (claimErr.code === '23505') {
           return jsonRes(req, 409, { error: 'This email is already associated with another account.' });
         }
@@ -151,13 +172,6 @@ Deno.serve(async (req) => {
         .eq('kind', 'pending_recovery')
         .maybeSingle();
       const claimCreatedAt = claimRow?.created_at || null;
-
-      await admin
-        .from('auth_tokens')
-        .update({ used_at: new Date().toISOString() })
-        .eq('user_id', userId)
-        .eq('purpose', 'verify_recovery')
-        .is('used_at', null);
 
       const otp = generateOtp6();
       const tokenHash = await hashOtp(otp, `${userId}:verify_recovery`);
@@ -175,9 +189,36 @@ Deno.serve(async (req) => {
         .select('id')
         .single();
       if (tokErr || !tokRow?.id) {
+        console.error('recovery-email: auth_tokens insert failed', {
+          userId,
+          code: tokErr?.code,
+          message: tokErr?.message,
+          details: tokErr?.details,
+          hint: tokErr?.hint,
+        });
         await releasePendingRecoveryClaim(admin, userId, email, claimCreatedAt, null);
         return jsonRes(req, 500, { error: 'Could not generate verification code.' });
       }
+
+      // 4. Concurrency-safe hourly limit for successfully sent OTP emails (5 sent / hour)
+      // Reserve slot atomically after DB claim + token insert succeed; refund if email delivery fails.
+      const sentKey = `rec_sent_u:${userId}`;
+      const sentRl = await enforceRateLimit(admin, sentKey, 3600, 5);
+      if (!sentRl.allowed) {
+        await admin.from('auth_tokens').update({ used_at: new Date().toISOString() }).eq('id', tokRow.id);
+        await releasePendingRecoveryClaim(admin, userId, email, claimCreatedAt, tokRow.id);
+        console.warn('recovery-email: rate limit hit', { userId, bucket: 'rec_sent_u', retryAfterSeconds: sentRl.retryAfterSeconds });
+        return jsonRes(req, 429, { error: `Email verification limit reached. Please wait ${formatWait(sentRl.retryAfterSeconds)}.` });
+      }
+
+      // Invalidate any prior active recovery tokens now that a new send slot is reserved
+      await admin
+        .from('auth_tokens')
+        .update({ used_at: new Date().toISOString() })
+        .eq('user_id', userId)
+        .eq('purpose', 'verify_recovery')
+        .is('used_at', null)
+        .neq('id', tokRow.id);
 
       const sent = await sendOtpEmail({
         to: email,
@@ -187,6 +228,20 @@ Deno.serve(async (req) => {
       });
 
       if (!sent) {
+        // Refund successful-send quota slot on delivery failure (attemptRl still counts the attempt)
+        const { data: rlRow } = await admin
+          .from('rate_limits')
+          .select('count, window_start')
+          .eq('key', sentKey)
+          .maybeSingle();
+        if (rlRow && rlRow.count > 0) {
+          await admin
+            .from('rate_limits')
+            .update({ count: Math.max(0, rlRow.count - 1), updated_at: new Date().toISOString() })
+            .eq('key', sentKey)
+            .eq('count', rlRow.count)
+            .eq('window_start', rlRow.window_start);
+        }
         const { error: tokUpdErr } = await admin
           .from('auth_tokens')
           .update({ used_at: new Date().toISOString() })

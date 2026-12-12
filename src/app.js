@@ -8,8 +8,9 @@
     Analytics: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="M7 16v-4"/><path d="M12 16V8"/><path d="M17 16v-7"/></svg>',
     Savings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l2.4 5.2 5.6.8-4 3.9.9 5.6L12 14.8l-4.9 2.7.9-5.6-4-3.9 5.6-.8z"/></svg>',
     Settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c0 .69.4 1.31 1.03 1.58.29.12.6.17.91.17H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
+    Admin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>',
   };
-  const PAGES = Object.keys(IC);
+  const PAGES = ['Overview', 'Transactions', 'Budgets', 'Analytics', 'Savings', 'Settings'];
   const nowInit = new Date();
   let calYear = nowInit.getFullYear();
   let calMonth = nowInit.getMonth();
@@ -46,8 +47,17 @@
   let demoMode = false;
   let needsProfileName = false;
   let needsUsername = false;
+  let mustChangePassword = false;
+  let isAdmin = false;
+  let adminSearchUser = '';
+  let adminLookupAcct = null;
+  let adminTempPass = '';
+  let adminStatusMsg = '';
+  let adminErrorMsg = '';
   let authView = 'login'; // 'login' | 'signup' | 'forgot' | 'recovery'
   let forgotStep = 'request'; // 'request' | 'confirm' | 'verified'
+  let forgotPrefillUsername = '';
+  let forgotPrefillEmail = '';
   let resetIdentifier = '';
   let resendCooldown = 0;
   let resendTimer = null;
@@ -212,6 +222,17 @@
     }
 
     const user = activeSession.user;
+    if (user.app_metadata?.must_change_password === true) {
+      mustChangePassword = true;
+      isAdmin = false;
+      S = null;
+      appLoading = false;
+      loadingUserId = null;
+      loadUserPromise = null;
+      render();
+      return;
+    }
+    mustChangePassword = false;
     loadingUserId = user.id;
     appLoading = true;
     render();
@@ -227,22 +248,31 @@
         if (pErr) throw pErr;
 
         if (!profile) {
-          const initialName = (user.user_metadata?.display_name || '').trim();
-          const { data: inserted, error: insErr } = await sb
-            .from('profiles')
-            .upsert(
-              {
-                id: user.id,
-                display_name: initialName,
-                currency: 'INR',
-                monthly_budget: 0,
-              },
-              { onConflict: 'id' }
-            )
-            .select()
-            .single();
-          if (insErr) throw insErr;
-          profile = inserted;
+          try {
+            const st = await callEdgeFunction('complete-password-change', { action: 'status' }, activeSession.access_token);
+            if (st?.mustChangePassword) {
+              mustChangePassword = true;
+              isAdmin = false;
+              S = null;
+              return;
+            }
+          } catch {
+            // If status check is unavailable, fail closed by not unlocking dashboard
+            mustChangePassword = true;
+            isAdmin = false;
+            S = null;
+            return;
+          }
+          // Missing profile for an unlocked legacy user: route to server-side set-username
+          needsUsername = true;
+          S = { name: (user.user_metadata?.display_name || '').trim() || 'Student', username: '', email: user.email || '', cur: 'INR', budget: 0, txs: [], budgets: {}, goals: [] };
+          return;
+        }
+        if (profile?.password_change_required) {
+          mustChangePassword = true;
+          isAdmin = false;
+          S = null;
+          return;
         }
 
         const [txRes, budRes, goalRes] = await Promise.all([
@@ -295,6 +325,12 @@
             date: g.target_date || '',
           })),
         };
+        try {
+          await callEdgeFunction('admin-recovery', { action: 'check' }, activeSession.access_token);
+          isAdmin = true;
+        } catch {
+          isAdmin = false;
+        }
       } catch (err) {
         handleSupabaseError(err, 'Failed to load your financial data.');
       } finally {
@@ -663,8 +699,59 @@ ${demoMode ? '<p class="mut">Disabled in Demo Mode.</p>' : `<form id="rec-reques
 <h2 style="margin-top:22px">Account & Data</h2><p class="mut">${demoMode ? 'You are currently exploring Demo Mode. Sign in to save data to your personal cloud account.' : 'Your financial data is securely stored in your personal Supabase account.'}</p>
 <div class="row" style="margin-top:12px">
 ${demoMode ? `<button class="btn" id="btn-exit-demo">Sign in / Create Account</button>` : `<button class="btn g" id="btn-logout-settings">Log out</button>`}
+${!demoMode && isAdmin ? `<button class="btn" data-nav="Admin">Open Admin Panel</button>` : ''}
 <button class="btn d" id="btn-clear-all">Clear all data</button>
 </div></div></div>`;
+  }
+
+  function admin() {
+    if (demoMode || !isAdmin) {
+      return `<div class="card"><h2>Access Denied</h2><p class="mut">Administrator access is restricted to authorized accounts.</p></div>`;
+    }
+    const errBox = adminErrorMsg ? `<div class="alert err-box" role="alert">${esc(adminErrorMsg)}</div>` : '';
+    const okBox = adminStatusMsg ? `<div class="alert ok-box" role="status">${esc(adminStatusMsg)}</div>` : '';
+    const acctBox = adminLookupAcct
+      ? `<div class="card" style="margin-top:16px">
+  <h2>Student Account Found</h2>
+  <div class="pf-add-summary" style="margin-top:10px">
+    <div class="row sp"><span>Username</span><b>@${esc(adminLookupAcct.username)}</b></div>
+    <div class="row sp mut" style="margin-top:6px"><span>Display Name</span><span>${esc(adminLookupAcct.displayName)}</span></div>
+    <div class="row sp mut" style="margin-top:6px"><span>Recovery Email</span><span>${adminLookupAcct.recoveryEmail ? `${esc(adminLookupAcct.recoveryEmail)} (${adminLookupAcct.recoveryEmailVerified ? 'Verified' : 'Unverified'})` : 'Not set'}</span></div>
+  </div>
+  <label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin-top:12px">
+    <input type="checkbox" id="adm-verified-chk" style="width:auto;min-height:auto">
+    <span>I have verified this student's identity and want to issue a one-time temporary password.</span>
+  </label>
+  <div class="row" style="margin-top:14px">
+    <button type="button" class="btn" id="adm-gen-btn" disabled>Generate Temporary Password</button>
+  </div>
+</div>`
+      : '';
+    const tempBox = adminTempPass
+      ? `<div class="card" style="margin-top:16px;border-color:var(--s)">
+  <h2>One-Time Temporary Password</h2>
+  <p class="mut" style="margin-top:0">Share this securely with the student. It will not be shown again once you leave this page, and the student will be forced to set a new password upon login.</p>
+  <div class="row" style="gap:10px;align-items:center">
+    <input id="adm-temp-val" type="text" readonly value="${esc(adminTempPass)}" style="font-family:ui-monospace,monospace;font-weight:700;letter-spacing:.04em">
+    <button type="button" class="btn" id="adm-copy-btn">Copy Password</button>
+  </div>
+</div>`
+      : '';
+
+    return `<div class="card">
+  <h2>Administrator Password Recovery</h2>
+  <p class="mut" style="margin-top:0">Look up a student account by username to issue a temporary password. Student financial records are never exposed here.</p>
+  ${errBox}${okBox}
+  <form id="admin-lookup-form" class="row" style="gap:10px;align-items:flex-end" novalidate>
+    <div style="flex:1;min-width:200px">
+      <label for="adm-username">Student Username</label>
+      <input id="adm-username" type="text" pattern="[a-zA-Z0-9_]{3,24}" spellcheck="false" autocapitalize="none" placeholder="e.g. aarav_24" value="${esc(adminSearchUser)}" required>
+    </div>
+    <button type="submit" class="btn" id="adm-search-btn">Search Student</button>
+  </form>
+</div>
+${acctBox}
+${tempBox}`;
   }
 
   /* ---------- CRUD Modals ---------- */
@@ -1025,6 +1112,28 @@ ${demoMode ? `<button class="btn" id="btn-exit-demo">Sign in / Create Account</b
   }
 
   /* ---------- Auth Views ---------- */
+  function buildAdminResetMailto(usernameVal, emailVal) {
+    const to = 'pennyflow@gmail.com';
+    const subject = 'PennyFlow – Password Reset Request';
+    const usernameLine = String(usernameVal || '').trim() || 'Not provided';
+    const emailLine = String(emailVal || '').trim() || 'Not provided';
+    const body = [
+      'Hello PennyFlow Administrator,',
+      '',
+      'I need assistance resetting my PennyFlow account password.',
+      '',
+      'My account details:',
+      `Username: ${usernameLine}`,
+      `Registered Email: ${emailLine}`,
+      '',
+      'Please help me securely reset my account password.',
+      '',
+      'Thank you,',
+      'PennyFlow User',
+    ].join('\n');
+    return `mailto:${to}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  }
+
   function maskIdentifier(val) {
     const s = String(val || '').trim();
     if (!s) return '';
@@ -1074,6 +1183,9 @@ ${demoMode ? `<button class="btn" id="btn-exit-demo">Sign in / Create Account</b
     let heading = 'Welcome Back';
     let subtitle = 'Your finances, all in one place.';
     let formHtml = '';
+    const iconUser = `<svg class="pf-input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`;
+    const iconLock = `<svg class="pf-input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>`;
+    const iconMail = `<svg class="pf-input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>`;
 
     if (authView === 'login' || authView === 'signup') {
       const isSignup = authView === 'signup';
@@ -1081,9 +1193,6 @@ ${demoMode ? `<button class="btn" id="btn-exit-demo">Sign in / Create Account</b
         heading = 'Create Account';
         subtitle = 'Start tracking your student finances in seconds.';
       }
-      const iconUser = `<svg class="pf-input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`;
-      const iconLock = `<svg class="pf-input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>`;
-      const iconMail = `<svg class="pf-input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>`;
       formHtml = `<form id="auth-form" novalidate>
   ${isSignup ? `<div class="field"><label for="a-name">Full Name</label><div class="pf-input-wrap">${iconUser}<input id="a-name" name="name" type="text" autocomplete="name" placeholder="Your full name" enterkeyhint="next" required data-error="a-name-err"></div><div id="a-name-err" class="error-msg">Please enter your full name.</div></div>` : ''}
   <div class="field">
@@ -1109,69 +1218,22 @@ ${demoMode ? `<button class="btn" id="btn-exit-demo">Sign in / Create Account</b
   ${isSignup ? `Already have an account?<button type="button" class="link-btn" id="tab-login">Sign in</button>` : `Don't have an account?<button type="button" class="link-btn" id="tab-signup">Create one</button>`}
 </div>`;
     } else if (authView === 'forgot') {
-      if (forgotStep === 'request') {
-        heading = 'Reset your password';
-        subtitle = 'Enter your username or verified recovery email to receive a 6-digit reset code.';
-        formHtml = `<form id="forgot-form" novalidate>
-  <label for="f-ident">Username or Verified Recovery Email</label>
-  <input id="f-ident" name="identifier" type="text" autocomplete="username" spellcheck="false" autocapitalize="none" required>
-  <button type="submit" class="pf-btn-primary" id="forgot-submit" ${authLoading ? 'disabled' : ''}>${authLoading ? '<span class="spinner"></span> Sending…' : 'Send Reset Code'}</button>
-  <button type="button" class="btn g full" style="margin-top:8px" id="btn-back-login">Back to Sign In</button>
-</form>`;
-      } else if (forgotStep === 'confirm') {
-        heading = 'Verify Your Email';
-        subtitle = "We've sent a verification code to your registered recovery email.";
-        const masked = maskIdentifier(resetIdentifier);
-        formHtml = `${masked ? `<div class="pf-masked-target">✉ ${esc(masked)}</div>` : ''}
-<form id="forgot-confirm-form" novalidate>
-  <label for="otp-0">6-Digit Verification Code</label>
-  <input id="f-otp" name="otp" type="hidden" value="">
-  <div class="pf-otp-grid" role="group" aria-label="6-digit verification code">
-    ${[0, 1, 2, 3, 4, 5].map((i) => `<input id="otp-${i}" class="pf-otp-box" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" ${i === 0 ? 'autocomplete="one-time-code"' : ''} aria-label="Digit ${i + 1} of 6" data-otp-idx="${i}">`).join('')}
-  </div>
-  <div class="pf-resend-row">
-    <span>Didn't receive a code?</span>
-    <button type="button" class="pf-resend-btn" id="btn-resend-otp" ${resendCooldown > 0 || authLoading ? 'disabled' : ''}>${resendCooldown > 0 ? `Resend Code (${resendCooldown}s)` : 'Resend Code'}</button>
-  </div>
-  <label for="f-pw">New Password (min 6 characters)</label>
-  <div class="pw-wrap">
-    <input id="f-pw" name="password" type="password" autocomplete="new-password" minlength="6" enterkeyhint="done" required>
-    <button type="button" class="pw-toggle" id="pw-toggle" aria-label="Show password">Show</button>
-  </div>
-  <button type="submit" class="pf-btn-primary" id="forgot-confirm-submit" ${authLoading ? 'disabled' : ''}>${authLoading ? '<span class="spinner"></span> Verifying…' : 'Verify & Update Password'}</button>
-  <button type="button" class="btn g full" style="margin-top:8px" id="btn-forgot-restart">Use another username / email</button>
-  <button type="button" class="btn g full" style="margin-top:8px" id="btn-back-login">Back to Login</button>
-</form>`;
-      } else if (forgotStep === 'verified') {
-        heading = 'Verified Successfully';
-        subtitle = 'Your email has been verified.';
-        const confetti = [
-          ['-52px', '-62px', '45deg', '#22c55e'],
-          ['54px', '-58px', '130deg', '#4ade80'],
-          ['-70px', '-18px', '85deg', '#10b981'],
-          ['72px', '-20px', '210deg', '#34d399'],
-          ['-42px', '46px', '160deg', '#22c55e'],
-          ['48px', '48px', '290deg', '#86efac'],
-          ['0px', '-74px', '15deg', '#4ade80'],
-          ['-26px', '-68px', '240deg', '#10b981'],
-          ['28px', '-66px', '110deg', '#22c55e'],
-          ['-64px', '22px', '70deg', '#86efac'],
-          ['66px', '20px', '195deg', '#34d399'],
-          ['0px', '62px', '320deg', '#22c55e'],
-        ];
-        formHtml = `<div class="pf-success-box">
-  <div class="pf-confetti" aria-hidden="true">
-    ${confetti.map((c) => `<i style="--tx:${c[0]};--ty:${c[1]};--rot:${c[2]};background:${c[3]}"></i>`).join('')}
-  </div>
-  <div class="pf-check-wrap" aria-hidden="true">
-    <svg class="pf-check-svg" viewBox="0 0 36 36">
-      <path class="pf-check-path" d="M8 18.5 L15 25.5 L28 11.5"/>
-    </svg>
-  </div>
-  <p class="mut" style="margin:0 0 14px">Your password has been updated. You can now sign in with your new password.</p>
-  <button type="button" class="pf-btn-primary" id="btn-back-login">Continue to Sign In</button>
-</div>`;
-      }
+      heading = 'Password Recovery';
+      subtitle = 'Automatic password recovery is currently unavailable. Contact the PennyFlow administrator for secure assistance.';
+      const initMailto = buildAdminResetMailto(forgotPrefillUsername, forgotPrefillEmail);
+      formHtml = `<div class="alert info-box" style="margin:0 0 12px">
+  To protect your account, password resets are handled directly by the PennyFlow administrator at <strong>pennyflow@gmail.com</strong>. Review your details below and click <strong>Contact Administrator</strong> to open your email app.
+</div>
+<div class="field">
+  <label for="f-username">Username (optional)</label>
+  <div class="pf-input-wrap">${iconUser}<input id="f-username" type="text" autocomplete="username" spellcheck="false" autocapitalize="none" placeholder="Your PennyFlow username" value="${esc(forgotPrefillUsername)}"></div>
+</div>
+<div class="field">
+  <label for="f-email">Registered Email (optional)</label>
+  <div class="pf-input-wrap">${iconMail}<input id="f-email" type="email" autocomplete="email" spellcheck="false" placeholder="Your registered email (if any)" value="${esc(forgotPrefillEmail)}"></div>
+</div>
+<a id="btn-contact-admin" class="pf-btn-primary" style="text-decoration:none" href="${esc(initMailto)}">Contact Administrator</a>
+<button type="button" class="btn g full" style="margin-top:8px" id="btn-back-login">Back to Sign In</button>`;
     } else if (authView === 'recovery') {
       heading = 'Set a new password';
       subtitle = 'Choose a strong new password for your PennyFlow account.';
@@ -1236,9 +1298,28 @@ ${demoMode ? `<button class="btn" id="btn-exit-demo">Sign in / Create Account</b
   function bindAuthEvents() {
     $('tab-login')?.addEventListener('click', () => { authView = 'login'; authError = ''; authSuccess = ''; renderAuth(); });
     $('tab-signup')?.addEventListener('click', () => { authView = 'signup'; authError = ''; authSuccess = ''; renderAuth(); });
-    $('btn-forgot')?.addEventListener('click', () => { stopResendCooldown(); authView = 'forgot'; forgotStep = 'request'; authError = ''; authSuccess = ''; renderAuth(); });
+    $('btn-forgot')?.addEventListener('click', () => {
+      stopResendCooldown();
+      forgotPrefillUsername = ($('a-username')?.value || S?.username || '').trim();
+      forgotPrefillEmail = (S?.recoveryEmail || S?.email || '').trim();
+      authView = 'forgot';
+      forgotStep = 'request';
+      authError = '';
+      authSuccess = '';
+      renderAuth();
+    });
     $('btn-forgot-restart')?.addEventListener('click', () => { stopResendCooldown(); forgotStep = 'request'; authError = ''; authSuccess = ''; renderAuth(); });
     $('btn-back-login')?.addEventListener('click', () => { stopResendCooldown(); authView = 'login'; forgotStep = 'request'; resetIdentifier = ''; authError = ''; authSuccess = ''; renderAuth(); });
+
+    const syncMailtoLink = () => {
+      const link = $('btn-contact-admin');
+      if (!link) return;
+      forgotPrefillUsername = ($('f-username')?.value || '').trim();
+      forgotPrefillEmail = ($('f-email')?.value || '').trim();
+      link.setAttribute('href', buildAdminResetMailto(forgotPrefillUsername, forgotPrefillEmail));
+    };
+    $('f-username')?.addEventListener('input', syncMailtoLink);
+    $('f-email')?.addEventListener('input', syncMailtoLink);
 
     $('pw-toggle')?.addEventListener('click', () => {
       const inp = $('a-pw') || $('r-pw') || $('f-pw');
@@ -1612,7 +1693,9 @@ ${demoMode ? `<button class="btn" id="btn-exit-demo">Sign in / Create Account</b
       btn.disabled = true;
       btn.textContent = 'Saving…';
       try {
-        const data = await callEdgeFunction('set-username', { username }, session.access_token);
+        const { data: sessData } = await sb.auth.getSession();
+        const activeToken = sessData?.session?.access_token || session?.access_token;
+        const data = await callEdgeFunction('set-username', { username }, activeToken);
         S.username = data.username;
         needsUsername = false;
         toast('Username saved!');
@@ -1625,16 +1708,102 @@ ${demoMode ? `<button class="btn" id="btn-exit-demo">Sign in / Create Account</b
     };
   }
 
+  function renderForcePasswordChange() {
+    $('app').innerHTML = `<div class="auth-wrap"><div class="card auth-card">
+<h2>Password Change Required</h2>
+<p class="mut">You signed in with a temporary password. Choose a strong new password to unlock your PennyFlow dashboard.</p>
+<form id="force-pw-form" novalidate>
+  <label for="fp-pw">New Password</label>
+  <div class="pw-wrap">
+    <input id="fp-pw" type="password" autocomplete="new-password" minlength="8" maxlength="128" required placeholder="Min 8 chars, upper, lower, number, symbol">
+    <button type="button" class="pw-toggle" id="fp-toggle" aria-label="Show password">Show</button>
+  </div>
+  <label for="fp-pw2">Confirm New Password</label>
+  <input id="fp-pw2" type="password" autocomplete="new-password" minlength="8" maxlength="128" required placeholder="Re-enter new password">
+  <div class="err" id="fp-err"></div>
+  <div class="row" style="margin-top:14px">
+    <button type="submit" class="btn" style="flex:1" id="fp-submit">Update Password & Continue</button>
+    <button type="button" class="btn g" id="fp-logout">Log out</button>
+  </div>
+</form></div></div>`;
+
+    $('fp-pw').focus();
+    $('fp-toggle').onclick = () => {
+      const i1 = $('fp-pw');
+      const i2 = $('fp-pw2');
+      const show = i1.type === 'password';
+      i1.type = show ? 'text' : 'password';
+      i2.type = show ? 'text' : 'password';
+      $('fp-toggle').textContent = show ? 'Hide' : 'Show';
+    };
+    $('fp-logout').onclick = logout;
+    $('force-pw-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const pw = $('fp-pw').value;
+      const pw2 = $('fp-pw2').value;
+      const errEl = $('fp-err');
+      errEl.textContent = '';
+
+      if (pw !== pw2) {
+        errEl.textContent = 'Passwords do not match.';
+        return;
+      }
+      if (pw.length < 8 || pw.length > 128 || !/[A-Z]/.test(pw) || !/[a-z]/.test(pw) || !/\d/.test(pw) || !/[^A-Za-z0-9]/.test(pw)) {
+        errEl.textContent = 'Use 8–128 characters with uppercase, lowercase, a number, and a special character.';
+        return;
+      }
+
+      const btn = $('fp-submit');
+      btn.disabled = true;
+      btn.textContent = 'Updating…';
+      try {
+        const { data: sessData } = await sb.auth.getSession();
+        const activeToken = sessData?.session?.access_token || session?.access_token;
+        await callEdgeFunction('complete-password-change', { newPassword: pw, confirmPassword: pw2 }, activeToken);
+
+        const { data: refData, error: refErr } = await sb.auth.refreshSession();
+        if (refErr || !refData?.session) {
+          throw refErr || new Error('Could not refresh session. Please sign in with your new password.');
+        }
+        if (refData.session.user?.app_metadata?.must_change_password === true) {
+          throw new Error('Password change flag is still active. Please try again.');
+        }
+
+        session = refData.session;
+        mustChangePassword = false;
+        toast('Password updated! Opening your dashboard…', 'ok');
+        await loadUserData(session);
+      } catch (err) {
+        errEl.textContent = err?.message || 'Could not update password.';
+        btn.disabled = false;
+        btn.textContent = 'Update Password & Continue';
+      }
+    };
+  }
+
   /* ---------- Main Shell & Event Wiring ---------- */
-  const VIEWS = { Overview: overview, Transactions: txs, Budgets: budgets, Analytics: analytics, Savings: savings, Settings: settings };
+  const VIEWS = { Overview: overview, Transactions: txs, Budgets: budgets, Analytics: analytics, Savings: savings, Settings: settings, Admin: admin };
 
   function go(p) {
+    if (p === 'Admin' && (demoMode || !isAdmin)) return;
+    if (page === 'Admin' && p !== 'Admin') {
+      adminTempPass = '';
+      adminStatusMsg = '';
+      adminErrorMsg = '';
+    }
     page = p;
     render();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   async function logout() {
+    mustChangePassword = false;
+    isAdmin = false;
+    adminSearchUser = '';
+    adminLookupAcct = null;
+    adminTempPass = '';
+    adminStatusMsg = '';
+    adminErrorMsg = '';
     if (demoMode) {
       demoMode = false;
       S = null;
@@ -1700,6 +1869,13 @@ ${demoMode ? `<button class="btn" id="btn-exit-demo">Sign in / Create Account</b
       return;
     }
 
+    if (!demoMode && session && mustChangePassword) {
+      document.body.classList.remove('pf-dash-mode');
+      window.PennyFlowLamp?.unmount();
+      renderForcePasswordChange();
+      return;
+    }
+
     if (!demoMode && (!session || !S)) {
       document.body.classList.remove('pf-dash-mode');
       renderAuth();
@@ -1723,6 +1899,11 @@ ${demoMode ? `<button class="btn" id="btn-exit-demo">Sign in / Create Account</b
     window.PennyFlowLamp?.unmount();
     document.body.classList.add('pf-dash-mode');
 
+    if (page === 'Admin' && (demoMode || !isAdmin)) {
+      page = 'Overview';
+    }
+    const visiblePages = !demoMode && isAdmin ? [...PAGES, 'Admin'] : PAGES;
+
     const initials = (S.name || 'S').trim().slice(0, 1).toUpperCase();
     const subLabel = S.username ? `@${S.username}` : S.email;
     const demoBanner = demoMode
@@ -1731,7 +1912,7 @@ ${demoMode ? `<button class="btn" id="btn-exit-demo">Sign in / Create Account</b
 
     $('app').innerHTML = `<nav class="pf-sidebar ${col ? 'c' : ''}" aria-label="Main">
   <div class="brand"><span class="pf-brand-orb" aria-hidden="true"></span><span><b>Penny</b>Flow</span></div>
-  ${PAGES.map((p) => `<button class="${p === page ? 'a' : ''}" data-nav="${p}" ${p === page ? 'aria-current="page"' : ''}><span class="pf-nav-ic">${IC[p]}</span><span class="l">${p}</span></button>`).join('')}
+  ${visiblePages.map((p) => `<button class="${p === page ? 'a' : ''}" data-nav="${p}" ${p === page ? 'aria-current="page"' : ''}><span class="pf-nav-ic">${IC[p]}</span><span class="l">${p}</span></button>`).join('')}
   <div class="nav-footer">
     <div class="user-chip"><div class="avatar">${esc(initials)}</div><div class="user-meta"><div class="uname">${esc(S.name)}</div><div class="uemail">${esc(subLabel)}</div></div></div>
     <button id="nav-logout" aria-label="Log out"><span class="pf-nav-ic">↪</span><span class="l">${demoMode ? 'Exit Demo' : 'Log out'}</span></button>
@@ -1911,6 +2092,72 @@ ${demoMode ? `<button class="btn" id="btn-exit-demo">Sign in / Create Account</b
         btn.textContent = 'Verify';
       }
     });
+    $('admin-lookup-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!e.currentTarget.reportValidity()) return;
+      if (demoMode || !isAdmin || !requireUserId()) return;
+      const username = $('adm-username').value.trim().toLowerCase();
+      adminSearchUser = username;
+      adminLookupAcct = null;
+      adminTempPass = '';
+      adminStatusMsg = '';
+      adminErrorMsg = '';
+      const btn = $('adm-search-btn');
+      btn.disabled = true;
+      btn.textContent = 'Searching…';
+      try {
+        const { data: sessData } = await sb.auth.getSession();
+        const activeToken = sessData?.session?.access_token || session?.access_token;
+        const data = await callEdgeFunction('admin-recovery', { action: 'lookup', username }, activeToken);
+        adminLookupAcct = data.account;
+      } catch (err) {
+        adminErrorMsg = err?.message || 'Could not look up student account.';
+      } finally {
+        render();
+      }
+    });
+
+    $('adm-verified-chk')?.addEventListener('change', (e) => {
+      const btn = $('adm-gen-btn');
+      if (btn) btn.disabled = !e.target.checked;
+    });
+
+    $('adm-gen-btn')?.addEventListener('click', async () => {
+      if (demoMode || !isAdmin || !adminLookupAcct?.username || !requireUserId()) return;
+      const btn = $('adm-gen-btn');
+      btn.disabled = true;
+      btn.textContent = 'Generating…';
+      adminErrorMsg = '';
+      adminStatusMsg = '';
+      try {
+        const { data: sessData } = await sb.auth.getSession();
+        const activeToken = sessData?.session?.access_token || session?.access_token;
+        const data = await callEdgeFunction(
+          'admin-recovery',
+          { action: 'reset-password', username: adminLookupAcct.username },
+          activeToken
+        );
+        adminTempPass = data.temporaryPassword || '';
+        adminStatusMsg = `Temporary password issued for @${data.username}. Existing sessions were revoked.`;
+      } catch (err) {
+        adminErrorMsg = err?.message || 'Could not issue temporary password.';
+      } finally {
+        render();
+      }
+    });
+
+    $('adm-copy-btn')?.addEventListener('click', async () => {
+      const inp = $('adm-temp-val');
+      if (!inp?.value) return;
+      try {
+        await navigator.clipboard.writeText(inp.value);
+        toast('Temporary password copied!', 'ok');
+      } catch {
+        inp.select();
+        toast('Select and copy the temporary password.', 'ok');
+      }
+    });
+
     $('btn-clear-all')?.addEventListener('click', () => {
       confirmM('This deletes all your transactions, category budgets, and savings goals.', async () => {
         const uidVal = requireUserId();

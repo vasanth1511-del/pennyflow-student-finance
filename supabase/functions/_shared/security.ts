@@ -187,3 +187,83 @@ export async function sendOtpEmail(params: {
 
 export const USERNAME_RE = /^[a-zA-Z0-9_]{3,24}$/;
 export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function getAdminAllowlist(): Set<string> {
+  const raw = (Deno.env.get('ADMIN_USER_IDS') || '').trim();
+  if (!raw) return new Set();
+  return new Set(
+    raw
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter((s) => UUID_RE.test(s))
+  );
+}
+
+export function isAdminUser(userId: string | null | undefined): boolean {
+  const uid = String(userId || '').trim().toLowerCase();
+  if (!UUID_RE.test(uid)) return false;
+  return getAdminAllowlist().has(uid);
+}
+
+export function isPasswordChangePending(user: { app_metadata?: Record<string, unknown> } | null | undefined): boolean {
+  return Boolean(user?.app_metadata?.must_change_password === true);
+}
+
+export async function isAccountLocked(
+  admin: SupabaseClient,
+  user: { id: string; app_metadata?: Record<string, unknown> } | null | undefined
+): Promise<boolean> {
+  if (!user?.id) return false;
+  if (isPasswordChangePending(user)) return true;
+  const { data } = await admin
+    .from('profiles')
+    .select('password_change_required')
+    .eq('id', user.id)
+    .maybeSingle();
+  return Boolean(data?.password_change_required);
+}
+
+export function validateStrongPassword(pw: string): string | null {
+  if (typeof pw !== 'string' || pw.length < 8 || pw.length > 128) {
+    return 'Password must be between 8 and 128 characters.';
+  }
+  if (!/[A-Z]/.test(pw) || !/[a-z]/.test(pw) || !/\d/.test(pw) || !/[^A-Za-z0-9]/.test(pw)) {
+    return 'Password must include uppercase, lowercase, a number, and a special character.';
+  }
+  return null;
+}
+
+function randomIndex(max: number): number {
+  const limit = Math.floor(0x100000000 / max) * max;
+  const buf = new Uint32Array(1);
+  while (true) {
+    crypto.getRandomValues(buf);
+    if (buf[0] < limit) return buf[0] % max;
+  }
+}
+
+export function generateSecureTempPassword(length = 14): string {
+  const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const lower = 'abcdefghijkmnopqrstuvwxyz';
+  const digits = '23456789';
+  const symbols = '!@#$%&*?';
+  const all = upper + lower + digits + symbols;
+
+  const chars = [
+    upper[randomIndex(upper.length)],
+    lower[randomIndex(lower.length)],
+    digits[randomIndex(digits.length)],
+    symbols[randomIndex(symbols.length)],
+  ];
+  while (chars.length < length) {
+    chars.push(all[randomIndex(all.length)]);
+  }
+  for (let i = chars.length - 1; i > 0; i--) {
+    const j = randomIndex(i + 1);
+    const tmp = chars[i];
+    chars[i] = chars[j];
+    chars[j] = tmp;
+  }
+  return chars.join('');
+}
