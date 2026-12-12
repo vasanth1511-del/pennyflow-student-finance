@@ -1,4 +1,4 @@
-name: Deploy admin-recovery Edge Function
+name: Deploy Password-Recovery Edge Functions
 
 on:
   workflow_dispatch:
@@ -7,7 +7,7 @@ permissions:
   contents: read
 
 jobs:
-  deploy-admin-recovery:
+  deploy-edge-functions:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -32,12 +32,18 @@ jobs:
             exit 1
           fi
           test -f "supabase/functions/admin-recovery/index.ts"
+          test -f "supabase/functions/complete-password-change/index.ts"
+          test -f "supabase/functions/set-username/index.ts"
+          test -f "supabase/functions/recovery-email/index.ts"
           test -f "supabase/functions/_shared/security.ts"
           test -f "supabase/config.toml"
 
-      - name: Deploy admin-recovery Edge Function
+      - name: Deploy Edge Functions
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           SUPABASE_PROJECT_ID: ${{ secrets.SUPABASE_PROJECT_ID }}
         run: |
           supabase functions deploy admin-recovery --no-verify-jwt --yes --remote="$SUPABASE_PROJECT_ID"
+          supabase functions deploy complete-password-change --no-verify-jwt --yes --remote="$SUPABASE_PROJECT_ID"
+          supabase functions deploy set-username --no-verify-jwt --yes --remote="$SUPABASE_PROJECT_ID"
+          supabase functions deploy recovery-email --no-verify-jwt --yes --remote="$SUPABASE_PROJECT_ID"
