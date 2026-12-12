@@ -15,9 +15,9 @@
   padding-top:env(safe-area-inset-top,0px);
   padding-bottom:env(safe-area-inset-bottom,0px);
 }
-html{scroll-padding-top:env(safe-area-inset-top,0px);scroll-behavior:smooth}
+html{scroll-padding-top:env(safe-area-inset-top,0px);scroll-padding-bottom:36px;scroll-behavior:smooth}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--t);font:15px/1.5 Inter,system-ui,-apple-system,Segoe UI,sans-serif;min-height:100vh;overflow-x:hidden}
+body{margin:0;background:var(--bg);color:var(--t);font:15px/1.5 Inter,system-ui,-apple-system,Segoe UI,sans-serif;min-height:100vh;min-height:100dvh;overflow-x:clip;overflow-y:auto;-webkit-overflow-scrolling:touch}
 body::before{content:"";position:fixed;inset:0;z-index:-1;background:radial-gradient(600px 400px at 10% 0,rgba(139,92,246,.18),transparent),radial-gradient(500px 400px at 90% 100%,rgba(59,130,246,.15),transparent);animation:drift 14s ease-in-out infinite alternate}
 @keyframes drift{to{transform:translate(30px,-20px)}}
 #app{display:flex;min-height:100vh}
@@ -121,8 +121,9 @@ input:user-valid{border-color:rgba(34,197,94,.55)}
   display:flex;
   align-items:center;
   justify-content:center;
-  padding:max(10px,env(safe-area-inset-top,0px)) 14px max(24px,env(safe-area-inset-bottom,0px));
-  overflow-x:hidden;
+  padding:max(10px,env(safe-area-inset-top,0px)) 14px max(48px,calc(28px + env(safe-area-inset-bottom,0px)));
+  overflow-x:clip;
+  touch-action:pan-y;
   position:relative;
   transition:background .7s ease;
 }
@@ -570,7 +571,7 @@ input:user-valid{border-color:rgba(34,197,94,.55)}
   .pf-card input{font-size:15px}
 }
 @media(max-width:767px){
-  .pf-auth-bg{align-items:flex-start;overflow-y:auto;overscroll-behavior-y:contain;padding-left:12px;padding-right:12px}
+  .pf-auth-bg{align-items:flex-start;padding-left:12px;padding-right:12px;padding-bottom:max(56px,calc(32px + env(safe-area-inset-bottom,0px)))}
   .pf-stage{gap:8px}
   .pf-card{padding:18px 16px;border-radius:18px}
   .pf-title{font-size:21px}
