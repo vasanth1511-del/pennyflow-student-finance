@@ -95,9 +95,41 @@ Deno.serve(async (req) => {
       return jsonRes(req, 500, { error: 'Password updated, but account unlock failed. Please try again.' });
     }
 
+    // 3. Issue a fresh session using the new password (since updateUserById can revoke prior refresh tokens)
+    if (!currentUser.email) {
+      return jsonRes(req, 200, {
+        ok: true,
+        reauthRequired: true,
+        message: 'Password updated. Please sign in with your new password.',
+      });
+    }
+
+    const { data: signInData, error: signInErr } = await anon.auth.signInWithPassword({
+      email: currentUser.email,
+      password: newPassword,
+    });
+
+    if (
+      signInErr ||
+      !signInData?.session?.access_token ||
+      !signInData?.session?.refresh_token ||
+      signInData.user?.app_metadata?.must_change_password === true
+    ) {
+      console.warn('complete-password-change: fresh session sign-in failed after password update', {
+        userId,
+        message: signInErr?.message || 'missing_session',
+      });
+      return jsonRes(req, 200, {
+        ok: true,
+        reauthRequired: true,
+        message: 'Password updated. Please sign in with your new password.',
+      });
+    }
+
     return jsonRes(req, 200, {
       ok: true,
       message: 'Password updated successfully.',
+      session: signInData.session,
     });
   } catch (err) {
     console.error('complete-password-change: unexpected error', {

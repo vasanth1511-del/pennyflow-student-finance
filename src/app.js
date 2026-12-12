@@ -1438,7 +1438,7 @@ ${tempBox}`;
         authError = err?.message || 'Authentication failed.';
       } finally {
         authLoading = false;
-        if (!session || !S) renderAuth();
+        if (!session || (!S && !mustChangePassword)) renderAuth();
       }
     });
 
@@ -1618,7 +1618,7 @@ ${tempBox}`;
         authError = err?.message || 'Could not update password.';
       } finally {
         authLoading = false;
-        if (!session || !S) renderAuth();
+        if (!session || (!S && !mustChangePassword)) renderAuth();
       }
     });
   }
@@ -1759,17 +1759,40 @@ ${tempBox}`;
       try {
         const { data: sessData } = await sb.auth.getSession();
         const activeToken = sessData?.session?.access_token || session?.access_token;
-        await callEdgeFunction('complete-password-change', { newPassword: pw, confirmPassword: pw2 }, activeToken);
+        const res = await callEdgeFunction('complete-password-change', { newPassword: pw, confirmPassword: pw2 }, activeToken);
 
-        const { data: refData, error: refErr } = await sb.auth.refreshSession();
-        if (refErr || !refData?.session) {
-          throw refErr || new Error('Could not refresh session. Please sign in with your new password.');
+        if (!res?.session?.access_token || !res?.session?.refresh_token) {
+          await sb.auth.signOut({ scope: 'local' }).catch(() => {});
+          session = null;
+          S = null;
+          mustChangePassword = false;
+          authView = 'login';
+          authError = '';
+          authSuccess = res?.message || 'Password updated. Please sign in with your new password.';
+          render();
+          return;
         }
-        if (refData.session.user?.app_metadata?.must_change_password === true) {
+
+        const { data: setData, error: setErr } = await sb.auth.setSession({
+          access_token: res.session.access_token,
+          refresh_token: res.session.refresh_token,
+        });
+        if (setErr || !setData?.session) {
+          await sb.auth.signOut({ scope: 'local' }).catch(() => {});
+          session = null;
+          S = null;
+          mustChangePassword = false;
+          authView = 'login';
+          authError = '';
+          authSuccess = 'Password updated. Please sign in with your new password.';
+          render();
+          return;
+        }
+        if (setData.session.user?.app_metadata?.must_change_password === true) {
           throw new Error('Password change flag is still active. Please try again.');
         }
 
-        session = refData.session;
+        session = setData.session;
         mustChangePassword = false;
         toast('Password updated! Opening your dashboard…', 'ok');
         await loadUserData(session);
@@ -2244,7 +2267,7 @@ ${tempBox}`;
       if ((event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') && newSession) {
         const prevUid = session?.user?.id;
         session = newSession;
-        if (!demoMode && (!S || prevUid !== newSession.user.id)) {
+        if (!demoMode && (!S || prevUid !== newSession.user.id) && !(mustChangePassword && prevUid === newSession.user.id)) {
           await loadUserData(newSession);
         }
       }
