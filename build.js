@@ -4,7 +4,7 @@ const path = require('path');
 const ROOT = __dirname;
 const SRC = path.join(ROOT, 'src');
 const DIST = path.join(ROOT, 'dist');
-const ASSETS = ['index.html', 'styles.css', 'app.js'];
+const ASSETS = ['index.html', 'styles.css', 'app.js', 'lamp.js'];
 
 function loadDotEnv() {
   const env = {};
@@ -57,6 +57,11 @@ function build() {
       throw new Error(`Missing required asset: src/${file}`);
     }
     fs.copyFileSync(src, path.join(DIST, file));
+  }
+
+  const srcAssets = path.join(SRC, 'assets');
+  if (fs.existsSync(srcAssets)) {
+    fs.cpSync(srcAssets, path.join(DIST, 'assets'), { recursive: true });
   }
 
   const cfg = getPublicConfig();

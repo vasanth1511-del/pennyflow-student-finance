@@ -36,11 +36,14 @@
   let needsProfileName = false;
   let needsUsername = false;
   let authView = 'login'; // 'login' | 'signup' | 'forgot' | 'recovery'
-  let forgotStep = 'request'; // 'request' | 'confirm'
+  let forgotStep = 'request'; // 'request' | 'confirm' | 'verified'
   let resetIdentifier = '';
+  let resendCooldown = 0;
+  let resendTimer = null;
   let authError = '';
   let authSuccess = '';
   let authLoading = false;
+  let authLampLit = false;
   let appLoading = true;
   let S = null; // { name, username, email, recoveryEmail, recoveryVerified, pendingRecoveryEmail, cur, budget, txs: [], budgets: {}, goals: [] }
 
@@ -819,97 +822,220 @@ ${demoMode ? `<button class="btn" id="btn-exit-demo">Sign in / Create Account</b
   }
 
   /* ---------- Auth Views ---------- */
+  function maskIdentifier(val) {
+    const s = String(val || '').trim();
+    if (!s) return '';
+    const at = s.indexOf('@');
+    if (at === -1) return `@${s}`;
+    const local = s.slice(0, at);
+    const domain = s.slice(at + 1);
+    const visible = local.length <= 2 ? local.slice(0, 1) : local.slice(0, 2);
+    return `${visible}${'*'.repeat(Math.max(3, local.length - visible.length))}@${domain}`;
+  }
+
+  function stopResendCooldown() {
+    if (resendTimer) {
+      clearInterval(resendTimer);
+      resendTimer = null;
+    }
+    resendCooldown = 0;
+  }
+
+  function startResendCooldown(seconds = 60) {
+    stopResendCooldown();
+    resendCooldown = seconds;
+    resendTimer = setInterval(() => {
+      resendCooldown = Math.max(0, resendCooldown - 1);
+      const btn = $('btn-resend-otp');
+      if (btn) {
+        btn.disabled = resendCooldown > 0 || authLoading;
+        btn.textContent = resendCooldown > 0 ? `Resend Code (${resendCooldown}s)` : 'Resend Code';
+      }
+      if (resendCooldown <= 0) {
+        clearInterval(resendTimer);
+        resendTimer = null;
+      }
+    }, 1000);
+  }
+
   function renderAuth() {
+    const initialLit = authLampLit || authView !== 'login' || Boolean(authError) || Boolean(authSuccess);
+    if (initialLit) authLampLit = true;
+
     const configNotice = !isConfigured
       ? `<div class="alert err-box">Supabase is not configured yet. Add <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_ANON_KEY</code> to <code>.env</code> and restart the server. You can still explore Demo Mode below.</div>`
       : '';
     const errBox = authError ? `<div class="alert err-box" role="alert">${esc(authError)}</div>` : '';
     const okBox = authSuccess ? `<div class="alert ok-box" role="status">${esc(authSuccess)}</div>` : '';
 
+    let heading = 'Welcome Back';
+    let subtitle = 'Your finances, all in one place.';
     let formHtml = '';
+
     if (authView === 'login' || authView === 'signup') {
       const isSignup = authView === 'signup';
-      formHtml = `<div class="tabs" role="tablist">
-  <button type="button" role="tab" aria-selected="${!isSignup}" class="${!isSignup ? 'active' : ''}" id="tab-login">Log In</button>
-  <button type="button" role="tab" aria-selected="${isSignup}" class="${isSignup ? 'active' : ''}" id="tab-signup">Sign Up</button>
-</div>
-<form id="auth-form" novalidate>
-  ${isSignup ? `<div class="field"><label for="a-name">Full Name</label><input id="a-name" name="name" type="text" autocomplete="name" enterkeyhint="next" required data-error="a-name-err"><div id="a-name-err" class="error-msg">Please enter your full name.</div></div>` : ''}
+      if (isSignup) {
+        heading = 'Create Account';
+        subtitle = 'Start tracking your student finances in seconds.';
+      }
+      const iconUser = `<svg class="pf-input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`;
+      const iconLock = `<svg class="pf-input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>`;
+      const iconMail = `<svg class="pf-input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>`;
+      formHtml = `<form id="auth-form" novalidate>
+  ${isSignup ? `<div class="field"><label for="a-name">Full Name</label><div class="pf-input-wrap">${iconUser}<input id="a-name" name="name" type="text" autocomplete="name" placeholder="Your full name" enterkeyhint="next" required data-error="a-name-err"></div><div id="a-name-err" class="error-msg">Please enter your full name.</div></div>` : ''}
   <div class="field">
-    <label for="a-username">${isSignup ? 'Username' : 'Username (or Email)'}</label>
-    <span id="username-hint" class="hint">${isSignup ? '3–24 characters: letters, numbers, or underscores' : 'Enter your PennyFlow username or legacy email'}</span>
-    <input id="a-username" name="username" type="text" autocomplete="username" spellcheck="false" autocapitalize="none" enterkeyhint="next" aria-describedby="username-hint" data-error="a-username-err" ${isSignup ? 'pattern="[a-zA-Z0-9_]{3,24}"' : ''} required>
+    <label for="a-username">Username</label>
+    ${isSignup ? `<span id="username-hint" class="hint">3–24 characters: letters, numbers, or underscores</span>` : ''}
+    <div class="pf-input-wrap">${iconUser}<input id="a-username" name="username" type="text" autocomplete="username" placeholder="${isSignup ? 'Choose a username' : 'Enter your username'}" spellcheck="false" autocapitalize="none" enterkeyhint="next" ${isSignup ? 'aria-describedby="username-hint" pattern="[a-zA-Z0-9_]{3,24}"' : ''} data-error="a-username-err" required></div>
     <div id="a-username-err" class="error-msg">${isSignup ? 'Username must be 3–24 letters, numbers, or underscores.' : 'Please enter your username.'}</div>
   </div>
   <div class="field">
     <label for="a-pw">${isSignup ? 'New Password (min 6 characters)' : 'Password'}</label>
-    <div class="pw-wrap">
-      <input id="a-pw" name="password" type="password" autocomplete="${isSignup ? 'new-password' : 'current-password'}" minlength="6" enterkeyhint="${isSignup ? 'next' : 'done'}" data-error="a-pw-err" required>
+    <div class="pf-input-wrap pw-wrap">
+      ${iconLock}
+      <input id="a-pw" name="password" type="password" autocomplete="${isSignup ? 'new-password' : 'current-password'}" placeholder="${isSignup ? 'Create a password' : 'Enter your password'}" minlength="6" enterkeyhint="${isSignup ? 'next' : 'done'}" data-error="a-pw-err" required>
       <button type="button" class="pw-toggle" id="pw-toggle" aria-label="Show password">Show</button>
     </div>
     <div id="a-pw-err" class="error-msg">Password must be at least 6 characters.</div>
   </div>
-  ${isSignup ? `<div class="field"><label for="a-email">Recovery Email (Optional)</label><span id="email-hint" class="hint">Optional — used only if you forget your password</span><input id="a-email" name="email" type="email" autocomplete="email" spellcheck="false" enterkeyhint="done" aria-describedby="email-hint" data-error="a-email-err"><div id="a-email-err" class="error-msg">Enter a valid email address.</div></div>` : ''}
-  ${!isSignup ? `<div class="row sp" style="margin-top:8px"><span></span><button type="button" class="link-btn" id="btn-forgot">Forgot password?</button></div>` : ''}
-  <button type="submit" class="btn full" style="margin-top:16px" id="auth-submit" ${authLoading || !isConfigured ? 'disabled' : ''}>${authLoading ? '<span class="spinner"></span> Please wait…' : isSignup ? 'Create Account' : 'Log In'}</button>
-</form>`;
+  ${isSignup ? `<div class="field"><label for="a-email">Recovery Email (Optional)</label><span id="email-hint" class="hint">Optional — used only if you forget your password</span><div class="pf-input-wrap">${iconMail}<input id="a-email" name="email" type="email" autocomplete="email" placeholder="you@example.com" spellcheck="false" enterkeyhint="done" aria-describedby="email-hint" data-error="a-email-err"></div><div id="a-email-err" class="error-msg">Enter a valid email address.</div></div>` : ''}
+  ${!isSignup ? `<div class="row sp" style="margin-top:10px"><span></span><button type="button" class="link-btn" id="btn-forgot">Forgot Password?</button></div>` : ''}
+  <button type="submit" class="pf-btn-primary" id="auth-submit" ${authLoading || !isConfigured ? 'disabled' : ''}>${authLoading ? '<span class="spinner"></span> Please wait…' : isSignup ? 'Create Account' : 'Sign In'}</button>
+</form>
+<div class="pf-auth-switch">
+  ${isSignup ? `Already have an account?<button type="button" class="link-btn" id="tab-login">Sign in</button>` : `Don't have an account?<button type="button" class="link-btn" id="tab-signup">Create one</button>`}
+</div>`;
     } else if (authView === 'forgot') {
       if (forgotStep === 'request') {
-        formHtml = `<h2 style="margin-top:12px">Reset your password</h2>
-<p class="mut">Enter your username or verified recovery email to receive a 6-digit reset code.</p>
-<form id="forgot-form" novalidate>
+        heading = 'Reset your password';
+        subtitle = 'Enter your username or verified recovery email to receive a 6-digit reset code.';
+        formHtml = `<form id="forgot-form" novalidate>
   <label for="f-ident">Username or Verified Recovery Email</label>
   <input id="f-ident" name="identifier" type="text" autocomplete="username" spellcheck="false" autocapitalize="none" required>
-  <button type="submit" class="btn full" style="margin-top:16px" id="forgot-submit" ${authLoading ? 'disabled' : ''}>${authLoading ? '<span class="spinner"></span> Sending…' : 'Send Reset Code'}</button>
-  <button type="button" class="btn g full" style="margin-top:8px" id="btn-back-login">Back to Log In</button>
+  <button type="submit" class="pf-btn-primary" id="forgot-submit" ${authLoading ? 'disabled' : ''}>${authLoading ? '<span class="spinner"></span> Sending…' : 'Send Reset Code'}</button>
+  <button type="button" class="btn g full" style="margin-top:8px" id="btn-back-login">Back to Sign In</button>
 </form>`;
-      } else {
-        formHtml = `<h2 style="margin-top:12px">Enter reset code</h2>
-<p class="mut">Enter the 6-digit code sent to your verified recovery email and choose a new password.</p>
+      } else if (forgotStep === 'confirm') {
+        heading = 'Verify Your Email';
+        subtitle = "We've sent a verification code to your registered recovery email.";
+        const masked = maskIdentifier(resetIdentifier);
+        formHtml = `${masked ? `<div class="pf-masked-target">✉ ${esc(masked)}</div>` : ''}
 <form id="forgot-confirm-form" novalidate>
-  <label for="f-otp">6-Digit Reset Code</label>
-  <input id="f-otp" name="otp" type="text" inputmode="numeric" pattern="\\d{6}" maxlength="6" placeholder="123456" required>
+  <label for="otp-0">6-Digit Verification Code</label>
+  <input id="f-otp" name="otp" type="hidden" value="">
+  <div class="pf-otp-grid" role="group" aria-label="6-digit verification code">
+    ${[0, 1, 2, 3, 4, 5].map((i) => `<input id="otp-${i}" class="pf-otp-box" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" ${i === 0 ? 'autocomplete="one-time-code"' : ''} aria-label="Digit ${i + 1} of 6" data-otp-idx="${i}">`).join('')}
+  </div>
+  <div class="pf-resend-row">
+    <span>Didn't receive a code?</span>
+    <button type="button" class="pf-resend-btn" id="btn-resend-otp" ${resendCooldown > 0 || authLoading ? 'disabled' : ''}>${resendCooldown > 0 ? `Resend Code (${resendCooldown}s)` : 'Resend Code'}</button>
+  </div>
   <label for="f-pw">New Password (min 6 characters)</label>
   <div class="pw-wrap">
-    <input id="f-pw" name="password" type="password" autocomplete="new-password" minlength="6" required>
-    <button type="button" class="pw-toggle" id="pw-toggle">Show</button>
+    <input id="f-pw" name="password" type="password" autocomplete="new-password" minlength="6" enterkeyhint="done" required>
+    <button type="button" class="pw-toggle" id="pw-toggle" aria-label="Show password">Show</button>
   </div>
-  <button type="submit" class="btn full" style="margin-top:16px" id="forgot-confirm-submit" ${authLoading ? 'disabled' : ''}>${authLoading ? '<span class="spinner"></span> Updating…' : 'Update Password'}</button>
-  <button type="button" class="btn g full" style="margin-top:8px" id="btn-forgot-restart">Request a new code</button>
-  <button type="button" class="btn g full" style="margin-top:8px" id="btn-back-login">Back to Log In</button>
+  <button type="submit" class="pf-btn-primary" id="forgot-confirm-submit" ${authLoading ? 'disabled' : ''}>${authLoading ? '<span class="spinner"></span> Verifying…' : 'Verify & Update Password'}</button>
+  <button type="button" class="btn g full" style="margin-top:8px" id="btn-forgot-restart">Use another username / email</button>
+  <button type="button" class="btn g full" style="margin-top:8px" id="btn-back-login">Back to Login</button>
 </form>`;
+      } else if (forgotStep === 'verified') {
+        heading = 'Verified Successfully';
+        subtitle = 'Your email has been verified.';
+        const confetti = [
+          ['-52px', '-62px', '45deg', '#22c55e'],
+          ['54px', '-58px', '130deg', '#4ade80'],
+          ['-70px', '-18px', '85deg', '#10b981'],
+          ['72px', '-20px', '210deg', '#34d399'],
+          ['-42px', '46px', '160deg', '#22c55e'],
+          ['48px', '48px', '290deg', '#86efac'],
+          ['0px', '-74px', '15deg', '#4ade80'],
+          ['-26px', '-68px', '240deg', '#10b981'],
+          ['28px', '-66px', '110deg', '#22c55e'],
+          ['-64px', '22px', '70deg', '#86efac'],
+          ['66px', '20px', '195deg', '#34d399'],
+          ['0px', '62px', '320deg', '#22c55e'],
+        ];
+        formHtml = `<div class="pf-success-box">
+  <div class="pf-confetti" aria-hidden="true">
+    ${confetti.map((c) => `<i style="--tx:${c[0]};--ty:${c[1]};--rot:${c[2]};background:${c[3]}"></i>`).join('')}
+  </div>
+  <div class="pf-check-wrap" aria-hidden="true">
+    <svg class="pf-check-svg" viewBox="0 0 36 36">
+      <path class="pf-check-path" d="M8 18.5 L15 25.5 L28 11.5"/>
+    </svg>
+  </div>
+  <p class="mut" style="margin:0 0 14px">Your password has been updated. You can now sign in with your new password.</p>
+  <button type="button" class="pf-btn-primary" id="btn-back-login">Continue to Sign In</button>
+</div>`;
       }
     } else if (authView === 'recovery') {
-      formHtml = `<h2 style="margin-top:12px">Set a new password</h2>
-<p class="mut">Choose a strong new password for your Student Finance account.</p>
-<form id="recovery-form" novalidate>
+      heading = 'Set a new password';
+      subtitle = 'Choose a strong new password for your PennyFlow account.';
+      formHtml = `<form id="recovery-form" novalidate>
   <label for="r-pw">New Password (min 6 characters)</label>
   <div class="pw-wrap">
     <input id="r-pw" name="password" type="password" autocomplete="new-password" minlength="6" required>
     <button type="button" class="pw-toggle" id="pw-toggle">Show</button>
   </div>
-  <button type="submit" class="btn full" style="margin-top:16px" id="rec-submit" ${authLoading ? 'disabled' : ''}>${authLoading ? '<span class="spinner"></span> Updating…' : 'Update Password'}</button>
+  <button type="submit" class="pf-btn-primary" id="rec-submit" ${authLoading ? 'disabled' : ''}>${authLoading ? '<span class="spinner"></span> Updating…' : 'Update Password'}</button>
 </form>`;
     }
 
-    $('app').innerHTML = `<div class="auth-wrap"><div class="card auth-card">
-<h1 style="font-size:26px">💸 <span style="background:linear-gradient(135deg,var(--p),var(--s));-webkit-background-clip:text;background-clip:text;color:transparent">Student Finance</span></h1>
-<p class="mut" style="margin-top:4px">Secure personal finance tracker for college students.</p>
-${configNotice}${errBox}${okBox}${formHtml}
-<div style="margin-top:18px;padding-top:14px;border-top:1px solid var(--bd);text-align:center">
-  <button type="button" class="btn g full" id="btn-demo">Explore with Demo Data (No Account Needed)</button>
-</div>
-</div></div>`;
+    $('app').innerHTML = `<div id="pf-auth-bg" class="pf-auth-bg${initialLit ? ' pf-lamp-lit' : ''}">
+  <div class="pf-stage">
+    <div id="pf-lamp-zone" class="pf-lamp-zone"></div>
+    <div id="pf-card" class="pf-card">
+      <div class="pf-brand-pill"><span class="pf-brand-orb" aria-hidden="true"></span>PennyFlow</div>
+      <h1 class="pf-title">${heading}</h1>
+      <p class="pf-sub">${subtitle}</p>
+      ${configNotice}${errBox}${okBox}${formHtml}
+      <div class="pf-demo-wrap">
+        <button type="button" class="btn g full pf-demo-btn" id="btn-demo">Explore with Demo Data (No Account Needed)</button>
+      </div>
+    </div>
+  </div>
+</div>`;
 
     bindAuthEvents();
+
+    const initialMood = authError
+      ? 'error'
+      : authSuccess
+        ? 'success'
+        : authView === 'signup'
+          ? 'signup'
+          : authView === 'recovery'
+            ? 'recovery'
+            : authView === 'forgot'
+              ? 'forgot'
+              : 'lit';
+
+    const mountLamp = () => {
+      if (!window.PennyFlowLamp || !$('pf-auth-bg') || !$('pf-lamp-zone')) return;
+      window.PennyFlowLamp.mount({
+        bgEl: $('pf-auth-bg'),
+        zoneEl: $('pf-lamp-zone'),
+        initialLit,
+        initialMood,
+        onLightChange: (lit) => {
+          authLampLit = lit;
+        },
+      });
+    };
+    if (window.PennyFlowLamp) {
+      mountLamp();
+    } else {
+      window.addEventListener('pflamp-ready', mountLamp, { once: true });
+    }
   }
 
   function bindAuthEvents() {
     $('tab-login')?.addEventListener('click', () => { authView = 'login'; authError = ''; authSuccess = ''; renderAuth(); });
     $('tab-signup')?.addEventListener('click', () => { authView = 'signup'; authError = ''; authSuccess = ''; renderAuth(); });
-    $('btn-forgot')?.addEventListener('click', () => { authView = 'forgot'; forgotStep = 'request'; authError = ''; authSuccess = ''; renderAuth(); });
-    $('btn-forgot-restart')?.addEventListener('click', () => { forgotStep = 'request'; authError = ''; authSuccess = ''; renderAuth(); });
-    $('btn-back-login')?.addEventListener('click', () => { authView = 'login'; forgotStep = 'request'; authError = ''; authSuccess = ''; renderAuth(); });
+    $('btn-forgot')?.addEventListener('click', () => { stopResendCooldown(); authView = 'forgot'; forgotStep = 'request'; authError = ''; authSuccess = ''; renderAuth(); });
+    $('btn-forgot-restart')?.addEventListener('click', () => { stopResendCooldown(); forgotStep = 'request'; authError = ''; authSuccess = ''; renderAuth(); });
+    $('btn-back-login')?.addEventListener('click', () => { stopResendCooldown(); authView = 'login'; forgotStep = 'request'; resetIdentifier = ''; authError = ''; authSuccess = ''; renderAuth(); });
 
     $('pw-toggle')?.addEventListener('click', () => {
       const inp = $('a-pw') || $('r-pw') || $('f-pw');
@@ -918,6 +1044,36 @@ ${configNotice}${errBox}${okBox}${formHtml}
       const show = inp.type === 'password';
       inp.type = show ? 'text' : 'password';
       btn.textContent = show ? 'Hide' : 'Show';
+      window.PennyFlowLamp?.setReaction(show ? 'password-visible' : 'password');
+    });
+
+    ['a-username', 'a-name', 'f-ident', 'a-email'].forEach((id) => {
+      const el = $(id);
+      if (!el) return;
+      el.addEventListener('focus', () => window.PennyFlowLamp?.setReaction('username'));
+      el.addEventListener('input', () => window.PennyFlowLamp?.setReaction('username'));
+    });
+
+    ['a-pw', 'f-pw', 'r-pw'].forEach((id) => {
+      const el = $(id);
+      if (!el) return;
+      el.addEventListener('focus', () => {
+        window.PennyFlowLamp?.setReaction(el.type === 'text' ? 'password-visible' : 'password');
+      });
+      el.addEventListener('input', () => {
+        window.PennyFlowLamp?.setReaction(el.type === 'text' ? 'password-visible' : 'password');
+      });
+    });
+
+    $('auth-form')?.addEventListener('focusout', () => {
+      setTimeout(() => {
+        if (!$('auth-form') || (authView !== 'login' && authView !== 'signup')) return;
+        const active = document.activeElement?.id || '';
+        if (['a-username', 'a-name', 'a-email', 'a-pw', 'pw-toggle'].includes(active)) return;
+        if (!authError && !authSuccess) {
+          window.PennyFlowLamp?.setReaction(authView === 'signup' ? 'signup' : 'lit');
+        }
+      }, 40);
     });
 
     $('btn-demo')?.addEventListener('click', () => {
@@ -1004,7 +1160,7 @@ ${configNotice}${errBox}${okBox}${formHtml}
 
     $('forgot-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
-      if (!e.currentTarget.reportValidity()) return;
+      if (authLoading || !e.currentTarget.reportValidity()) return;
       const identifier = $('f-ident').value.trim();
       authError = '';
       authSuccess = '';
@@ -1014,6 +1170,7 @@ ${configNotice}${errBox}${okBox}${formHtml}
         const data = await callEdgeFunction('password-reset', { action: 'request', identifier });
         resetIdentifier = identifier;
         forgotStep = 'confirm';
+        startResendCooldown(60);
         authSuccess = data.message || 'If a verified recovery email is linked to that account, reset instructions have been sent.';
       } catch (err) {
         authError = err?.message || 'Could not send reset code.';
@@ -1023,26 +1180,133 @@ ${configNotice}${errBox}${okBox}${formHtml}
       }
     });
 
+    const otpBoxes = [...document.querySelectorAll('.pf-otp-box')];
+    if (otpBoxes.length === 6) {
+      const syncOtpHidden = () => {
+        const val = otpBoxes.map((b) => b.value).join('');
+        if ($('f-otp')) $('f-otp').value = val;
+        otpBoxes.forEach((b) => b.classList.toggle('filled', Boolean(b.value)));
+        return val;
+      };
+
+      if (!authLoading) {
+        setTimeout(() => $('otp-0')?.focus(), 30);
+      }
+
+      otpBoxes.forEach((box, idx) => {
+        box.addEventListener('input', () => {
+          const digits = box.value.replace(/\D/g, '');
+          if (digits.length > 1) {
+            digits.slice(0, 6 - idx).split('').forEach((ch, offset) => {
+              if (otpBoxes[idx + offset]) otpBoxes[idx + offset].value = ch;
+            });
+            const nextIdx = Math.min(5, idx + digits.length);
+            otpBoxes[nextIdx].focus();
+          } else {
+            box.value = digits;
+            if (digits && idx < 5) {
+              otpBoxes[idx + 1].focus();
+            }
+          }
+          const fullOtp = syncOtpHidden();
+          if (fullOtp.length === 6) {
+            const pwEl = $('f-pw');
+            if (pwEl && pwEl.value.length >= 6 && !authLoading) {
+              $('forgot-confirm-form')?.requestSubmit();
+            } else if (pwEl) {
+              pwEl.focus();
+            }
+          }
+        });
+
+        box.addEventListener('keydown', (e) => {
+          if (e.key === 'Backspace') {
+            if (box.value) {
+              box.value = '';
+              syncOtpHidden();
+            } else if (idx > 0) {
+              otpBoxes[idx - 1].value = '';
+              syncOtpHidden();
+              otpBoxes[idx - 1].focus();
+            }
+            e.preventDefault();
+          } else if (e.key === 'ArrowLeft' && idx > 0) {
+            otpBoxes[idx - 1].focus();
+            e.preventDefault();
+          } else if (e.key === 'ArrowRight' && idx < 5) {
+            otpBoxes[idx + 1].focus();
+            e.preventDefault();
+          }
+        });
+
+        box.addEventListener('paste', (e) => {
+          const pasted = (e.clipboardData?.getData('text') || '').replace(/\D/g, '').slice(0, 6);
+          if (!pasted) return;
+          e.preventDefault();
+          pasted.split('').forEach((ch, i) => {
+            if (otpBoxes[i]) otpBoxes[i].value = ch;
+          });
+          for (let i = pasted.length; i < 6; i++) otpBoxes[i].value = '';
+          const fullOtp = syncOtpHidden();
+          otpBoxes[Math.min(5, Math.max(0, pasted.length - 1))].focus();
+          if (fullOtp.length === 6) {
+            const pwEl = $('f-pw');
+            if (pwEl && pwEl.value.length >= 6 && !authLoading) {
+              $('forgot-confirm-form')?.requestSubmit();
+            } else if (pwEl) {
+              pwEl.focus();
+            }
+          }
+        });
+      });
+    }
+
+    $('btn-resend-otp')?.addEventListener('click', async () => {
+      if (authLoading || resendCooldown > 0 || !resetIdentifier) return;
+      authError = '';
+      authSuccess = '';
+      authLoading = true;
+      renderAuth();
+      try {
+        const data = await callEdgeFunction('password-reset', { action: 'request', identifier: resetIdentifier });
+        startResendCooldown(60);
+        authSuccess = data.message || 'A new verification code has been sent.';
+      } catch (err) {
+        authError = err?.message || 'Could not resend verification code.';
+      } finally {
+        authLoading = false;
+        renderAuth();
+      }
+    });
+
     $('forgot-confirm-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
+      if (authLoading) return;
+      const otp = ($('f-otp')?.value || '').trim();
+      if (!/^\d{6}$/.test(otp)) {
+        authError = 'Please enter the complete 6-digit verification code.';
+        authSuccess = '';
+        renderAuth();
+        return;
+      }
       if (!e.currentTarget.reportValidity()) return;
-      const otp = $('f-otp').value.trim();
       const newPassword = $('f-pw').value;
       authError = '';
       authSuccess = '';
       authLoading = true;
       renderAuth();
       try {
-        const data = await callEdgeFunction('password-reset', {
+        await callEdgeFunction('password-reset', {
           action: 'confirm',
           identifier: resetIdentifier,
           otp,
           newPassword,
         });
-        authView = 'login';
-        forgotStep = 'request';
+        stopResendCooldown();
+        forgotStep = 'verified';
         resetIdentifier = '';
-        authSuccess = data.message || 'Password updated! You can now log in.';
+        authError = '';
+        authSuccess = '';
       } catch (err) {
         authError = err?.message || 'Could not update password.';
       } finally {
@@ -1205,14 +1469,18 @@ ${configNotice}${errBox}${okBox}${formHtml}
     }
 
     if (!demoMode && needsProfileName) {
+      window.PennyFlowLamp?.unmount();
       renderProfileSetup();
       return;
     }
 
     if (!demoMode && needsUsername) {
+      window.PennyFlowLamp?.unmount();
       renderUsernameSetup();
       return;
     }
+
+    window.PennyFlowLamp?.unmount();
 
     const initials = (S.name || 'S').trim().slice(0, 1).toUpperCase();
     const subLabel = S.username ? `@${S.username}` : S.email;

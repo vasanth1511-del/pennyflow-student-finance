@@ -45,7 +45,7 @@ h1{margin:0;font-size:24px}h2{margin:0 0 12px;font-size:16px}
 @keyframes up{from{opacity:0;transform:translateY(12px)}}
 .card:nth-child(2){animation-delay:.07s}.card:nth-child(3){animation-delay:.14s}.card:nth-child(4){animation-delay:.21s}
 .big{font-size:26px;font-weight:700;margin:6px 0 2px}
-.btn{all:unset;cursor:pointer;padding:9px 16px;border-radius:10px;background:linear-gradient(135deg,var(--p),var(--s));font-weight:600;transition:transform .15s,filter .15s,opacity .15s;text-align:center;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.btn{all:unset;box-sizing:border-box;cursor:pointer;padding:9px 16px;border-radius:10px;background:linear-gradient(135deg,var(--p),var(--s));font-weight:600;transition:transform .15s,filter .15s,opacity .15s;text-align:center;display:inline-flex;align-items:center;justify-content:center;gap:6px}
 .btn:hover{filter:brightness(1.1)}.btn:active{transform:scale(.96)}
 .btn:disabled{opacity:.55;cursor:not-allowed;filter:none}
 .btn.g{background:rgba(255,255,255,.06);border:1px solid var(--bd)}.btn.d{background:var(--bad)}.btn.sm{padding:5px 10px;font-size:13px}
@@ -109,3 +109,682 @@ input:user-valid{border-color:rgba(34,197,94,.55)}
   .toast{bottom:78px;right:14px;left:14px;max-width:none}
 }
 @media(prefers-reduced-motion:reduce){*,body::before{animation:none!important;transition:none!important}}
+
+/* ---------- PennyFlow Cozy Magical Orb Lamp Login Page ---------- */
+.pf-auth-bg{
+  min-height:100vh;
+  min-height:100dvh;
+  width:100%;
+  background:
+    radial-gradient(580px 420px at 50% 18%,rgba(68,45,24,.28),transparent 72%),
+    #080604;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  padding:max(10px,env(safe-area-inset-top,0px)) 14px max(24px,env(safe-area-inset-bottom,0px));
+  overflow-x:hidden;
+  position:relative;
+  transition:background .7s ease;
+}
+.pf-auth-bg::before{
+  content:"";
+  position:fixed;
+  inset:0;
+  pointer-events:none;
+  background:
+    radial-gradient(760px 580px at 50% 18%,rgba(251,191,36,.24),rgba(217,119,6,.11) 42%,rgba(92,52,16,.06) 68%,transparent 82%),
+    radial-gradient(540px 320px at 50% 78%,rgba(245,158,11,.08),transparent 74%);
+  opacity:0;
+  transition:opacity .75s cubic-bezier(.22,1,.36,1);
+  z-index:0;
+}
+.pf-auth-bg.pf-lamp-lit::before{opacity:1}
+
+.pf-stage{
+  position:relative;
+  z-index:1;
+  width:100%;
+  max-width:460px;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  gap:10px;
+}
+.pf-lamp-zone{
+  position:relative;
+  width:260px;
+  height:auto;
+  min-height:238px;
+  padding-bottom:4px;
+  flex-shrink:0;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:flex-start;
+  user-select:none;
+  -webkit-user-select:none;
+}
+.pf-lamp-svg{
+  width:260px;
+  height:218px;
+  overflow:visible;
+  position:relative;
+  z-index:2;
+  pointer-events:none;
+}
+.pf-lamp-body{
+  transform-origin:130px 41px;
+  transition:transform .08s linear;
+}
+.pf-orb-off{opacity:1;transition:opacity .45s ease}
+.pf-orb-on{
+  opacity:0;
+  transition:opacity .45s ease;
+  filter:drop-shadow(0 0 22px rgba(251,191,36,.75)) drop-shadow(0 0 48px rgba(245,158,11,.45));
+}
+.pf-auth-bg.pf-lamp-lit .pf-orb-off{opacity:0}
+.pf-auth-bg.pf-lamp-lit .pf-orb-on{opacity:1}
+
+.pf-lamp-zz{opacity:.9;transition:opacity .3s ease}
+.pf-auth-bg.pf-lamp-lit .pf-lamp-zz{opacity:0}
+
+/* Ambient golden aura, inner core & subtle rays */
+.pf-lamp-glow-outer{
+  position:absolute;
+  top:-30px;
+  left:50%;
+  width:340px;
+  height:320px;
+  transform:translateX(-50%) scale(.75);
+  border-radius:50%;
+  background:radial-gradient(circle,rgba(253,224,71,.32) 0%,rgba(245,158,11,.16) 38%,rgba(180,83,9,.06) 62%,transparent 76%);
+  filter:blur(22px);
+  opacity:0;
+  pointer-events:none;
+  z-index:0;
+  transition:opacity .7s ease,transform .7s cubic-bezier(.22,1,.36,1);
+}
+.pf-lamp-glow-inner{
+  position:absolute;
+  top:24px;
+  left:50%;
+  width:150px;
+  height:150px;
+  transform:translateX(-50%) scale(.7);
+  border-radius:50%;
+  background:radial-gradient(circle,rgba(255,251,235,.52) 0%,rgba(253,224,71,.24) 48%,transparent 75%);
+  filter:blur(14px);
+  opacity:0;
+  pointer-events:none;
+  z-index:1;
+  transition:opacity .55s ease,transform .55s ease;
+}
+.pf-lamp-rays{
+  position:absolute;
+  top:-10px;
+  left:50%;
+  width:300px;
+  height:260px;
+  transform:translateX(-50%);
+  background:conic-gradient(from 160deg at 50% 38%,transparent 0deg,rgba(253,224,71,.07) 18deg,transparent 38deg,rgba(251,191,36,.06) 64deg,transparent 88deg,rgba(253,224,71,.05) 128deg,transparent 160deg);
+  filter:blur(10px);
+  opacity:0;
+  pointer-events:none;
+  z-index:0;
+  transition:opacity .8s ease;
+}
+.pf-auth-bg.pf-lamp-lit .pf-lamp-glow-outer{opacity:1;transform:translateX(-50%) scale(1.06)}
+.pf-auth-bg.pf-lamp-lit .pf-lamp-glow-inner{opacity:1;transform:translateX(-50%) scale(1.04)}
+.pf-auth-bg.pf-lamp-lit .pf-lamp-rays{opacity:1}
+
+/* Floating golden dust particles */
+.pf-lamp-particles{
+  position:absolute;
+  inset:-10px -40px -20px;
+  pointer-events:none;
+  z-index:3;
+  opacity:0;
+  transition:opacity .8s ease;
+}
+.pf-auth-bg.pf-lamp-lit .pf-lamp-particles{opacity:1}
+.pf-dust{
+  position:absolute;
+  left:var(--x,50%);
+  top:var(--y,50%);
+  width:var(--s,2.5px);
+  height:var(--s,2.5px);
+  border-radius:50%;
+  background:#fef3c7;
+  box-shadow:0 0 6px rgba(253,224,71,.85);
+  opacity:0;
+}
+
+/* Cute orb facial expressions */
+.pf-lamp-face .pf-cheek{opacity:0;transition:opacity .35s ease}
+.pf-lamp-face .pf-eyes-open,
+.pf-lamp-face .pf-eyes-happy,
+.pf-lamp-face .pf-eyes-closed,
+.pf-lamp-face .pf-mouth-smile,
+.pf-lamp-face .pf-mouth-flat,
+.pf-lamp-face .pf-mouth-oh{opacity:0;transition:opacity .22s ease}
+.pf-lamp-face .pf-eye-blink{transform-origin:0 -2px}
+
+.pf-lamp-zone[data-mood="sleeping"] .pf-eyes-closed,
+.pf-lamp-zone[data-mood="sleeping"] .pf-mouth-flat{opacity:.82}
+
+.pf-lamp-zone[data-mood="lit"] .pf-eyes-open,
+.pf-lamp-zone[data-mood="lit"] .pf-mouth-smile,
+.pf-lamp-zone[data-mood="default"] .pf-eyes-open,
+.pf-lamp-zone[data-mood="default"] .pf-mouth-smile{opacity:1}
+.pf-lamp-zone[data-mood="lit"] .pf-cheek,
+.pf-lamp-zone[data-mood="default"] .pf-cheek{opacity:.58}
+
+.pf-lamp-zone[data-mood="username"] .pf-eyes-open,
+.pf-lamp-zone[data-mood="username"] .pf-mouth-smile{opacity:1}
+.pf-lamp-zone[data-mood="username"] .pf-cheek{opacity:.65}
+.pf-lamp-zone[data-mood="username"] .pf-eyes-open{transform:translateY(1.2px)}
+
+.pf-lamp-zone[data-mood="password"] .pf-eyes-closed,
+.pf-lamp-zone[data-mood="password"] .pf-mouth-flat{opacity:1}
+.pf-lamp-zone[data-mood="password"] .pf-cheek{opacity:.68}
+
+.pf-lamp-zone[data-mood="password-visible"] .pf-eyes-open,
+.pf-lamp-zone[data-mood="password-visible"] .pf-mouth-oh{opacity:1}
+.pf-lamp-zone[data-mood="password-visible"] .pf-cheek{opacity:.62}
+
+.pf-lamp-zone[data-mood="signup"] .pf-eyes-happy,
+.pf-lamp-zone[data-mood="signup"] .pf-mouth-smile,
+.pf-lamp-zone[data-mood="success"] .pf-eyes-happy,
+.pf-lamp-zone[data-mood="success"] .pf-mouth-smile{opacity:1}
+.pf-lamp-zone[data-mood="signup"] .pf-cheek,
+.pf-lamp-zone[data-mood="success"] .pf-cheek{opacity:.78}
+
+.pf-lamp-zone[data-mood="forgot"] .pf-eyes-open,
+.pf-lamp-zone[data-mood="forgot"] .pf-mouth-flat,
+.pf-lamp-zone[data-mood="recovery"] .pf-eyes-open,
+.pf-lamp-zone[data-mood="recovery"] .pf-mouth-flat{opacity:1}
+
+.pf-lamp-zone[data-mood="error"] .pf-eyes-open,
+.pf-lamp-zone[data-mood="error"] .pf-mouth-oh{opacity:1}
+.pf-lamp-zone[data-mood="error"] .pf-cheek{opacity:.35}
+
+/* Pull knob centered directly over bead (130, 182) */
+.pf-lamp-knob{
+  position:absolute;
+  left:130px;
+  top:182px;
+  width:44px;
+  height:44px;
+  margin-left:-22px;
+  margin-top:-22px;
+  transform:translate(var(--pf-pull-x,0px),var(--pf-pull-y,0px));
+  background:transparent;
+  border:none;
+  border-radius:50%;
+  cursor:grab;
+  touch-action:none;
+  z-index:5;
+  display:grid;
+  place-items:center;
+  padding:0;
+}
+.pf-lamp-knob:active,.pf-lamp-knob.dragging{cursor:grabbing}
+.pf-lamp-knob-ring{
+  width:22px;
+  height:22px;
+  border-radius:50%;
+  border:1.5px solid rgba(251,191,36,.38);
+  opacity:.7;
+  transition:transform .2s ease,opacity .2s ease,border-color .2s ease;
+}
+.pf-lamp-knob:hover .pf-lamp-knob-ring,
+.pf-lamp-knob:focus-visible .pf-lamp-knob-ring{
+  transform:scale(1.25);
+  opacity:1;
+  border-color:#fde68a;
+}
+.pf-lamp-knob:focus-visible{outline:2px solid #fbbf24;outline-offset:2px}
+
+.pf-lamp-hint{
+  margin-top:2px;
+  padding:5px 13px;
+  border-radius:999px;
+  background:rgba(28,20,12,.72);
+  border:1px solid rgba(251,191,36,.18);
+  backdrop-filter:blur(8px);
+  font-size:12px;
+  font-weight:500;
+  letter-spacing:.15px;
+  color:#d6c7b2;
+  text-align:center;
+  transition:color .35s ease,border-color .35s ease,background .35s ease;
+}
+.pf-auth-bg:not(.pf-lamp-lit) .pf-lamp-hint{
+  color:#e7d5b8;
+  border-color:rgba(251,191,36,.24);
+}
+.pf-auth-bg.pf-lamp-lit .pf-lamp-hint{
+  color:#fef3c7;
+  background:rgba(36,26,15,.72);
+  border-color:rgba(251,191,36,.3);
+}
+
+/* Translucent warm-brown glass login card */
+.pf-card{
+  width:100%;
+  max-width:400px;
+  background:linear-gradient(180deg,rgba(28,20,13,.82) 0%,rgba(17,12,8,.9) 100%);
+  backdrop-filter:blur(18px);
+  -webkit-backdrop-filter:blur(18px);
+  border:1px solid rgba(251,191,36,.2);
+  border-radius:20px;
+  padding:22px 20px;
+  box-shadow:
+    0 0 0 1px rgba(251,191,36,.07),
+    0 28px 64px rgba(0,0,0,.82),
+    0 0 52px rgba(245,158,11,.13);
+  position:relative;
+  z-index:2;
+  opacity:0;
+  visibility:hidden;
+  pointer-events:none;
+  transform:translateY(20px) scale(.97);
+  transition:
+    opacity .45s cubic-bezier(.22,1,.36,1),
+    transform .45s cubic-bezier(.22,1,.36,1),
+    visibility 0s linear .45s;
+}
+.pf-auth-bg.pf-lamp-lit .pf-card{
+  opacity:1;
+  visibility:visible;
+  pointer-events:auto;
+  transform:translateY(0) scale(1);
+  transition:
+    opacity .58s cubic-bezier(.22,1,.36,1) .14s,
+    transform .58s cubic-bezier(.22,1,.36,1) .14s,
+    visibility 0s linear 0s;
+}
+.pf-brand-pill{
+  display:inline-flex;
+  align-items:center;
+  gap:8px;
+  font-size:15px;
+  font-weight:700;
+  letter-spacing:-.01em;
+  color:#fef3c7;
+  margin-bottom:6px;
+}
+.pf-brand-orb{
+  width:18px;
+  height:18px;
+  border-radius:50%;
+  background:radial-gradient(circle at 38% 35%,#fffbeb 0%,#fde68a 45%,#f59e0b 100%);
+  box-shadow:0 0 12px rgba(251,191,36,.65);
+  flex-shrink:0;
+}
+.pf-title{
+  margin:0;
+  font-size:23px;
+  font-weight:700;
+  letter-spacing:-.02em;
+  color:#fefce8;
+}
+.pf-sub{
+  margin:4px 0 14px;
+  font-size:13.5px;
+  color:#b8a68e;
+}
+.pf-card label{
+  margin:12px 0 6px;
+  font-size:12.5px;
+  font-weight:600;
+  color:#d6c7b2;
+}
+.pf-input-wrap{
+  position:relative;
+  display:flex;
+  align-items:center;
+  width:100%;
+}
+.pf-input-icon{
+  position:absolute;
+  left:13px;
+  top:50%;
+  transform:translateY(-50%);
+  width:16px;
+  height:16px;
+  color:#8f7d66;
+  pointer-events:none;
+  transition:color .22s ease,transform .22s ease;
+  z-index:2;
+}
+.pf-input-wrap:focus-within .pf-input-icon{
+  color:#fbbf24;
+  transform:translateY(-50%) scale(1.06);
+}
+.pf-card input{
+  width:100%;
+  min-height:45px;
+  background:rgba(255,240,210,.055);
+  border:1.5px solid rgba(251,191,36,.16);
+  color:#fefce8;
+  border-radius:12px;
+  padding:11px 14px;
+  font-size:15px;
+  letter-spacing:.01em;
+  transition:border-color .22s ease,box-shadow .22s ease,background .22s ease;
+}
+.pf-input-wrap input{padding-left:39px}
+.pf-input-wrap.pw-wrap input{padding-right:66px}
+.pf-card input::placeholder{color:#84745f}
+.pf-card input:hover:not(:focus){
+  border-color:rgba(251,191,36,.32);
+  background:rgba(255,240,210,.075);
+}
+.pf-card input:focus{
+  outline:none;
+  background:rgba(255,240,210,.095);
+  border-color:rgba(251,191,36,.72);
+  box-shadow:0 0 0 3px rgba(251,191,36,.16),0 0 22px rgba(245,158,11,.18);
+}
+.pf-card .pw-toggle{
+  position:absolute;
+  right:8px;
+  top:50%;
+  transform:translateY(-50%);
+  padding:5px 10px;
+  border-radius:8px;
+  font-size:12px;
+  font-weight:600;
+  color:#d6c7b2;
+  background:rgba(255,240,210,.07);
+  border:1px solid rgba(251,191,36,.16);
+  transition:color .18s ease,background .18s ease,border-color .18s ease;
+}
+.pf-card .pw-toggle:hover{
+  color:#fef3c7;
+  background:rgba(251,191,36,.16);
+  border-color:rgba(251,191,36,.4);
+}
+.pf-card .link-btn{color:#fbbf24}
+.pf-card .link-btn:hover{color:#fde68a}
+
+.pf-btn-primary{
+  all:unset;
+  box-sizing:border-box;
+  cursor:pointer;
+  width:100%;
+  min-height:46px;
+  margin-top:16px;
+  padding:11px 16px;
+  border-radius:12px;
+  background:linear-gradient(135deg,#fde68a 0%,#fbbf24 45%,#d97706 100%);
+  color:#1c1206;
+  font-weight:700;
+  font-size:15px;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:8px;
+  box-shadow:0 10px 28px rgba(245,158,11,.34),0 0 20px rgba(251,191,36,.2);
+  transition:transform .16s ease,filter .16s ease,box-shadow .16s ease;
+}
+.pf-btn-primary:hover{
+  filter:brightness(1.06);
+  box-shadow:0 14px 32px rgba(245,158,11,.46),0 0 26px rgba(251,191,36,.28);
+}
+.pf-btn-primary:active{transform:scale(.98)}
+.pf-btn-primary:disabled{opacity:.6;cursor:not-allowed;filter:none;transform:none}
+.pf-btn-primary:focus-visible{outline:2px solid #fde68a;outline-offset:2px}
+.pf-auth-switch{
+  margin-top:14px;
+  text-align:center;
+  font-size:13px;
+  color:#b8a68e;
+}
+.pf-auth-switch .link-btn{
+  color:#fbbf24;
+  font-weight:600;
+  margin-left:4px;
+}
+.pf-demo-wrap{
+  margin-top:14px;
+  padding-top:12px;
+  border-top:1px solid rgba(251,191,36,.12);
+  text-align:center;
+}
+.pf-demo-btn{
+  min-height:40px;
+  font-size:13px;
+  color:#d6c7b2;
+  border-color:rgba(251,191,36,.18);
+}
+.pf-demo-btn:hover{
+  color:#fef3c7;
+  border-color:rgba(251,191,36,.36);
+}
+
+@media(min-width:768px){
+  .pf-card{padding:26px 26px}
+  .pf-card input{font-size:15px}
+}
+@media(max-width:767px){
+  .pf-auth-bg{align-items:flex-start;overflow-y:auto;overscroll-behavior-y:contain;padding-left:12px;padding-right:12px}
+  .pf-stage{gap:8px}
+  .pf-card{padding:18px 16px;border-radius:18px}
+  .pf-title{font-size:21px}
+  .pf-sub{margin-bottom:10px}
+  .pf-card label{margin-top:9px}
+  .pf-btn-primary{margin-top:12px}
+}
+@media(max-width:380px){
+  .pf-lamp-zone{min-height:230px}
+  .pf-card{padding:16px 14px}
+}
+@media(max-height:520px) and (orientation:landscape){
+  .pf-auth-bg{align-items:flex-start;padding-top:12px;padding-bottom:16px}
+  .pf-stage{max-width:780px;flex-direction:row;align-items:center;justify-content:center;gap:24px}
+  .pf-lamp-zone{width:220px;min-height:210px}
+  .pf-lamp-svg{width:220px;height:185px}
+  .pf-lamp-knob{left:110px;top:154px}
+}
+
+@media(prefers-reduced-motion:reduce){
+  .pf-auth-bg::before,
+  .pf-lamp-glow-outer,
+  .pf-lamp-glow-inner,
+  .pf-lamp-rays,
+  .pf-lamp-particles,
+  .pf-orb-on,
+  .pf-orb-off,
+  .pf-card{transition:none!important}
+  .pf-lamp-knob-ring,.pf-lamp-body,.pf-eye-blink,.pf-dust{animation:none!important}
+}
+@media(prefers-reduced-motion:no-preference){
+  .pf-auth-bg:not(.pf-lamp-lit) .pf-lamp-knob-ring{
+    animation:pfKnobPulse 2.2s ease-in-out infinite;
+  }
+  .pf-lamp-zone.pf-lamp-bounce .pf-lamp-svg{
+    animation:pfLampSwitchBounce .48s cubic-bezier(.22,1,.36,1);
+  }
+  .pf-lamp-body{
+    animation:pfOrbSway 6.5s ease-in-out infinite;
+  }
+  .pf-auth-bg.pf-lamp-lit .pf-eye-blink{
+    animation:pfOrbBlink 4.6s ease-in-out infinite;
+  }
+  .pf-auth-bg.pf-lamp-lit .pf-dust{
+    animation:pfDustFloat var(--d,8s) ease-in-out var(--del,0s) infinite;
+  }
+}
+@keyframes pfKnobPulse{
+  0%,100%{transform:scale(1);opacity:.65}
+  50%{transform:scale(1.18);opacity:1}
+}
+@keyframes pfLampSwitchBounce{
+  0%{transform:translateY(0) scale(1,1)}
+  35%{transform:translateY(3px) scale(1.03,.97)}
+  70%{transform:translateY(-2px) scale(.99,1.02)}
+  100%{transform:translateY(0) scale(1,1)}
+}
+@keyframes pfOrbSway{
+  0%,100%{transform:rotate(-.9deg)}
+  50%{transform:rotate(.9deg)}
+}
+@keyframes pfOrbBlink{
+  0%,44%,48%,100%{transform:scaleY(1)}
+  46%{transform:scaleY(.12)}
+}
+@keyframes pfDustFloat{
+  0%{opacity:0;transform:translate(0,8px) scale(.7)}
+  25%{opacity:.85}
+  55%{opacity:.45;transform:translate(4px,-10px) scale(1.08)}
+  80%{opacity:.9}
+  100%{opacity:0;transform:translate(-3px,-22px) scale(.75)}
+}
+
+/* ---------- OTP Verification & Success UI ---------- */
+.pf-masked-target{
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  font-size:13px;
+  font-weight:600;
+  color:#93c5fd;
+  background:rgba(59,130,246,.12);
+  border:1px solid rgba(59,130,246,.3);
+  padding:4px 10px;
+  border-radius:8px;
+  margin-bottom:14px;
+  max-width:100%;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.pf-otp-grid{
+  display:grid;
+  grid-template-columns:repeat(6,minmax(0,1fr));
+  gap:clamp(6px,2vw,10px);
+  margin:8px 0 6px;
+  width:100%;
+}
+.pf-card input.pf-otp-box{
+  width:100%;
+  min-width:0;
+  height:clamp(46px,12vw,54px);
+  min-height:46px;
+  padding:0;
+  text-align:center;
+  font-size:20px;
+  font-weight:700;
+  letter-spacing:0;
+  border-radius:12px;
+  background:rgba(6,10,20,.88);
+  border:1.5px solid rgba(148,163,184,.28);
+  color:#f8fafc;
+  caret-color:#60a5fa;
+  transition:border-color .18s ease,box-shadow .18s ease,transform .15s ease,background .18s ease;
+}
+.pf-card input.pf-otp-box.filled{
+  border-color:rgba(99,102,241,.65);
+  background:rgba(30,41,59,.55);
+}
+.pf-card input.pf-otp-box:focus{
+  outline:none;
+  border-color:#3b82f6;
+  box-shadow:0 0 0 3px rgba(59,130,246,.3),0 0 18px rgba(59,130,246,.24);
+  transform:translateY(-1px);
+}
+.pf-resend-row{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  margin-top:12px;
+  font-size:13px;
+  color:#94a3b8;
+  flex-wrap:wrap;
+}
+.pf-resend-btn{
+  all:unset;
+  cursor:pointer;
+  color:#60a5fa;
+  font-weight:600;
+  font-size:13px;
+  padding:4px 2px;
+}
+.pf-resend-btn:hover:not(:disabled){text-decoration:underline}
+.pf-resend-btn:disabled{color:#64748b;cursor:not-allowed}
+
+/* Success Checkmark & Confetti */
+.pf-success-box{
+  position:relative;
+  text-align:center;
+  padding:18px 8px 10px;
+  overflow:hidden;
+}
+.pf-check-wrap{
+  position:relative;
+  width:76px;
+  height:76px;
+  margin:0 auto 14px;
+  display:grid;
+  place-items:center;
+  border-radius:50%;
+  background:rgba(34,197,94,.14);
+  border:1.5px solid rgba(34,197,94,.45);
+  box-shadow:0 0 28px rgba(34,197,94,.28);
+}
+.pf-check-svg{
+  width:38px;
+  height:38px;
+}
+.pf-check-path{
+  fill:none;
+  stroke:#22c55e;
+  stroke-width:3.5;
+  stroke-linecap:round;
+  stroke-linejoin:round;
+  stroke-dasharray:48;
+  stroke-dashoffset:0;
+}
+.pf-confetti{
+  position:absolute;
+  inset:0;
+  pointer-events:none;
+}
+.pf-confetti i{
+  position:absolute;
+  top:50%;
+  left:50%;
+  width:7px;
+  height:7px;
+  border-radius:2px;
+  background:#22c55e;
+  opacity:0;
+}
+@media(prefers-reduced-motion:no-preference){
+  .pf-check-wrap{
+    animation:pfSuccessPop .45s cubic-bezier(.2,.9,.3,1) both;
+  }
+  .pf-check-path{
+    stroke-dashoffset:48;
+    animation:pfCheckDraw .45s ease-out .18s forwards;
+  }
+  .pf-confetti i{
+    animation:pfConfettiBurst .95s cubic-bezier(.15,.85,.3,1) .15s forwards;
+  }
+}
+@keyframes pfSuccessPop{
+  0%{transform:scale(.75);opacity:0}
+  100%{transform:scale(1);opacity:1}
+}
+@keyframes pfCheckDraw{
+  to{stroke-dashoffset:0}
+}
+@keyframes pfConfettiBurst{
+  0%{opacity:1;transform:translate(-50%,-50%) scale(.6) rotate(0deg)}
+  80%{opacity:1}
+  100%{opacity:0;transform:translate(var(--tx,0px),var(--ty,-60px)) scale(1) rotate(var(--rot,160deg))}
+}
